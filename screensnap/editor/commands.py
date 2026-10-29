@@ -68,8 +68,9 @@ class StateCommand(QUndoCommand):
 
 
 class CropCommand(QUndoCommand):
-    def __init__(self, editor, old_image: QImage, new_image: QImage, offset: QPointF) -> None:
-        super().__init__("Crop")
+    def __init__(self, editor, old_image: QImage, new_image: QImage, offset: QPointF,
+                 text: str = "Crop") -> None:
+        super().__init__(text)
         self.editor, self.old_image, self.new_image, self.offset = editor, old_image, new_image, offset
 
     def redo(self) -> None:

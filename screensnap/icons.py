@@ -24,7 +24,6 @@ ICONS = {
     "rect": '<rect x="3.5" y="5.5" width="17" height="13" rx="1.5"/>',
     "ellipse": '<ellipse cx="12" cy="12" rx="9" ry="7"/>',
     "text": '<path d="M5 6V4.5h14V6"/><path d="M12 4.5v15"/><path d="M9 19.5h6"/>',
-    "callout": '<path d="M4 5h16v10H11l-5 4v-4H4z"/>',
     "step": '<circle cx="12" cy="12" r="9"/><path d="M10.5 9l2-1.5v9"/>',
     "blur": '<rect x="3.5" y="3.5" width="17" height="17" rx="1.5"/><path d="M3.5 9.2h17M3.5 '
             '14.8h17M9.2 3.5v17M14.8 3.5v17"/>',

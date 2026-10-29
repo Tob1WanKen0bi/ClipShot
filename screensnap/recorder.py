@@ -114,8 +114,8 @@ class RecordSession(QObject):
         # H.264 needs even sizes
         self.w, self.h = max(2, (x2 - x1) // 2 * 2), max(2, (y2 - y1) // 2 * 2)
         self.x, self.y = shot.phys_origin.x() + x1, shot.phys_origin.y() + y1
-        self.screen = shot.screen
-        self.global_rect = local_rect.translated(shot.screen.geometry().topLeft())
+        self.shot = shot
+        self.global_rect = local_rect.translated(shot.geo.topLeft())
         self.state = READY
         self.out: Path | None = None
         self.proc: QProcess | None = None
@@ -138,7 +138,7 @@ class RecordSession(QObject):
         platform_win.exclude_from_capture(self.bar)
 
     def _place_bar(self) -> None:
-        geo = self.screen.geometry()
+        geo = self.shot.live_screen().geometry()
         bar, r = self.bar, self.global_rect
         x = max(geo.left() + 4, min(r.center().x() - bar.width() // 2, geo.right() - bar.width() - 4))
         y = r.bottom() + 12

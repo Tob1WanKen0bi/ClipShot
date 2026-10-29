@@ -16,8 +16,9 @@ IS_WIN = sys.platform == "win32"
 NO_WINDOW = 0x08000000 if IS_WIN else 0      # CREATE_NO_WINDOW: no console flash
 VIDEO_SUFFIXES = (".mp4",)
 INSTALL_HINT = ("ScreenSnap uses ffmpeg to record and export videos, but could not find it.\n\n"
-                + ("Install it with:\n    winget install Gyan.FFmpeg\nthen try again, or set its "
-                   "path in Settings." if IS_WIN else
+                + ("Let ScreenSnap download it, or install it yourself with:\n"
+                   "    winget install Gyan.FFmpeg\nand try again, or set its path in Settings."
+                   if IS_WIN else
                    "Install it with your package manager (e.g. sudo apt install ffmpeg)."))
 
 
@@ -26,8 +27,14 @@ def is_video(path: Path) -> bool:
 
 
 def find_ffmpeg(configured: str = "") -> str | None:
+    """The ffmpeg to use: the one set in Settings, an installed one, or the copy ScreenSnap
+    downloaded itself (see ffmpeg_setup)."""
     if configured and Path(configured).is_file():
         return configured
+    return _installed_ffmpeg() or managed_ffmpeg()
+
+
+def _installed_ffmpeg() -> str | None:
     found = shutil.which("ffmpeg")
     if found or not IS_WIN:
         return found
@@ -47,6 +54,17 @@ def find_ffmpeg(configured: str = "") -> str | None:
         if hits:
             return hits[-1]
     return None
+
+
+def managed_dir() -> Path:
+    """Where ScreenSnap keeps the ffmpeg it downloads when none is installed."""
+    base = QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation)
+    return Path(base) / "ffmpeg"
+
+
+def managed_ffmpeg() -> str | None:
+    exe = managed_dir() / ("ffmpeg.exe" if IS_WIN else "ffmpeg")
+    return str(exe) if exe.is_file() else None
 
 
 def _registry_path() -> list[str]:
@@ -107,7 +125,10 @@ def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
                  "-draw_mouse", "1", "-video_size", f"{w}x{h}", "-i", f"{display}+{x},{y}"]
         if mic:
             args += ["-thread_queue_size", "512", "-f", "pulse", "-i", mic]
-    args += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"]
+    # constant frame rate: a frame the grabber missed is repeated instead of leaving a gap,
+    # so frame-by-frame stepping and GIF timing stay even
+    args += ["-fps_mode", "cfr", "-r", str(fps),
+             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"]
     if mic:
         args += ["-c:a", "aac", "-b:a", "160k"]
     return args + ["-movflags", "+faststart", str(out)]

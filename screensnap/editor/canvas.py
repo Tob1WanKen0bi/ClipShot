@@ -9,17 +9,19 @@ from PySide6.QtGui import QBrush, QColor, QCursor, QImage, QPainter, QPainterPat
 from PySide6.QtWidgets import QGraphicsView
 
 from .commands import AddCommand, MoveCommand, RemoveCommand, StateCommand
-from .items import (BlurItem, CalloutItem, EllipseItem, LineItem, RectItem, StepItem,
-                    StrokeItem, TextItem)
+from .items import BlurItem, EllipseItem, LineItem, RectItem, StepItem, StrokeItem, TextItem
 
 ACCENT = QColor(0, 120, 212)
-EXPAND_FILL = QColor("white")      # new canvas area when the crop frame is dragged outward
+CHECKER_PX = 8                     # transparency checkerboard square, in screen pixels
 HANDLE_PX = 9
-BOX_TOOLS = {"rect": RectItem, "ellipse": EllipseItem, "blur": BlurItem, "callout": CalloutItem}
-TOOL_KEYS = {Qt.Key_V: "select", Qt.Key_P: "pen", Qt.Key_H: "highlighter", Qt.Key_E: "eraser",
+BOX_TOOLS = {"rect": RectItem, "ellipse": EllipseItem, "blur": BlurItem}
+TOOL_KEYS = {Qt.Key_V: "select", Qt.Key_B: "pen", Qt.Key_H: "highlighter", Qt.Key_E: "eraser",
              Qt.Key_A: "arrow", Qt.Key_L: "line", Qt.Key_R: "rect", Qt.Key_O: "ellipse",
-             Qt.Key_T: "text", Qt.Key_K: "callout", Qt.Key_N: "step", Qt.Key_B: "blur",
+             Qt.Key_T: "text", Qt.Key_N: "step", Qt.Key_P: "blur",
              Qt.Key_C: "crop"}
+# tools whose colour the Alt colour picker sets
+COLOR_TOOLS = {"pen", "highlighter", "arrow", "line", "rect", "ellipse", "text", "step"}
+BRUSH_TOOLS = {"pen", "highlighter"}       # these show a cursor circle the size of the brush
 CROP_EDGES = [("l", "t"), ("t",), ("r", "t"), ("r",), ("r", "b"), ("b",), ("l", "b"), ("l",)]
 
 
@@ -39,6 +41,24 @@ def _eraser_cursor() -> QCursor:
     p.drawEllipse(QRectF(2, 2, 18, 18))
     p.end()
     return QCursor(pm, 11, 11)
+
+
+def _picker_cursor() -> QCursor:
+    """An eyedropper with its tip at the bottom left, dark with a light rim."""
+    pm = QPixmap(24, 24)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    for color, extra in ((QColor(255, 255, 255, 230), 2.5), (QColor(20, 20, 20), 0)):
+        p.setPen(QPen(color, 2.5 + extra, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(2.5, 21.5), QPointF(13, 11))           # glass tube
+        p.setPen(QPen(color, 2 + extra, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(10.5, 8.5), QPointF(15.5, 13.5))        # collar
+        p.setPen(QPen(color, extra) if extra else Qt.NoPen)
+        p.setBrush(color)
+        p.drawEllipse(QPointF(17, 7), 4.2, 4.2)                    # rubber bulb
+    p.end()
+    return QCursor(pm, 2, 21)
 
 
 class CanvasView(QGraphicsView):
@@ -66,6 +86,9 @@ class CanvasView(QGraphicsView):
         self.crop_rect: QRectF | None = None
         self._crop_drag = None       # ("new", origin) | ("move", offset) | ("edge", index)
         self._eraser_cursor = _eraser_cursor()
+        self._picker_cursor = _picker_cursor()
+        self._picking = False        # Alt is held: clicks pick a colour
+        self._brush = (None, None)   # (size key, cursor) of the brush circle
         self._tablet_stroke = False  # a pressure stroke driven by tablet events
         self._pen_erasing = False    # the stylus' eraser end is down
         self.setAcceptDrops(True)
@@ -74,6 +97,30 @@ class CanvasView(QGraphicsView):
     def update_background(self) -> None:
         dark = self.palette().window().color().lightness() < 128
         self.setBackgroundBrush(QColor("#1b1b1b" if dark else "#e8e8e8"))
+        # checkerboard shown behind transparent parts of the image
+        light, shade = (QColor("#3c3c3c"), QColor("#2c2c2c")) if dark \
+            else (QColor("white"), QColor("#d4d4d4"))
+        tile = QPixmap(2 * CHECKER_PX, 2 * CHECKER_PX)
+        tile.fill(light)
+        p = QPainter(tile)
+        p.fillRect(0, 0, CHECKER_PX, CHECKER_PX, shade)
+        p.fillRect(CHECKER_PX, CHECKER_PX, CHECKER_PX, CHECKER_PX, shade)
+        p.end()
+        self._checker_tile = tile
+        self.viewport().update()
+
+    def _checker(self) -> QBrush:
+        """The checkerboard brush in scene units, so its squares keep their size when zooming."""
+        brush = QBrush(self._checker_tile)
+        s = 1 / self.transform().m11()
+        brush.setTransform(QTransform.fromScale(s, s))
+        return brush
+
+    def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
+        super().drawBackground(painter, rect)
+        base = getattr(self.editor.scene, "base_image", None)
+        if base is not None and base.hasAlphaChannel():
+            painter.fillRect(QRectF(base.rect()), self._checker())
 
     # ------------------------------------------------------------- zoom
     def dpr(self) -> float:
@@ -88,6 +135,8 @@ class CanvasView(QGraphicsView):
         s = z / self.dpr()
         self.setTransform(QTransform.fromScale(s, s))
         self.zoomChanged.emit(self.zoom())
+        if self.tool in BRUSH_TOOLS:
+            self._update_cursor(None)      # the brush circle follows the zoom
 
     def zoom_by(self, factor: float) -> None:
         self.set_zoom(self.zoom() * factor)
@@ -132,6 +181,9 @@ class CanvasView(QGraphicsView):
         if self._space or self._pan is not None:
             self.viewport().setCursor(Qt.ClosedHandCursor if self._pan else Qt.OpenHandCursor)
             return
+        if self._picking and self.tool in COLOR_TOOLS:
+            self.viewport().setCursor(self._picker_cursor)
+            return
         if view_pos is not None:
             if self.tool == "crop":
                 idx = self._crop_handle_at(view_pos)
@@ -153,8 +205,47 @@ class CanvasView(QGraphicsView):
         cursors = {"select": Qt.ArrowCursor, "text": Qt.IBeamCursor, "crop": Qt.CrossCursor}
         if self.tool == "eraser":
             self.viewport().setCursor(self._eraser_cursor)
+        elif self.tool in BRUSH_TOOLS:
+            self.viewport().setCursor(self._brush_cursor())
         else:
             self.viewport().setCursor(cursors.get(self.tool, Qt.CrossCursor))
+
+    def _brush_cursor(self) -> QCursor:
+        """A circle as wide as the brush draws at the current zoom, like Photoshop."""
+        _color, size = self.editor.tool_style(self.tool)
+        dpr = self.dpr()
+        d = size * self.transform().m11() * dpr          # brush diameter in device pixels
+        key = (round(d * 2), dpr)
+        if self._brush[0] == key:
+            return self._brush[1]
+        if d > 240:
+            cursor = QCursor(Qt.CrossCursor)              # beyond what a cursor can show
+        else:
+            side = int(d) + 8
+            side += side % 2 == 0                         # odd, so the centre is a pixel
+            pm = QPixmap(side, side)
+            pm.fill(Qt.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.Antialiasing)
+            c = QPointF(side / 2, side / 2)
+            r = max(d / 2, 2.0)
+            # dark and light rings so the circle shows on any background
+            p.setPen(QPen(QColor(255, 255, 255, 220), 3 * dpr))
+            p.drawEllipse(c, r, r)
+            p.setPen(QPen(QColor(0, 0, 0, 220), 1.2 * dpr))
+            p.drawEllipse(c, r, r)
+            if r < 4:                                     # tiny brush: mark the centre too
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(0, 0, 0, 220))
+                p.drawEllipse(c, 0.8 * dpr, 0.8 * dpr)
+            p.end()
+            pm.setDevicePixelRatio(dpr)
+            cursor = QCursor(pm)                          # hot spot in the middle
+        self._brush = (key, cursor)
+        return cursor
+
+    def refresh_cursor(self) -> None:
+        self._update_cursor(None)
 
     # ------------------------------------------------------------- hit tests
     def _handle_px(self) -> float:
@@ -197,8 +288,8 @@ class CanvasView(QGraphicsView):
         vp = pos.toPoint()
         if t == QEvent.TabletPress:
             if e.button() != Qt.LeftButton or self._space or self._pan is not None \
-                    or self.tool == "crop":
-                return False
+                    or self.tool == "crop" or e.modifiers() & Qt.AltModifier:
+                return False       # Alt + tap picks a colour, through the mouse handler
             if e.pointerType() == QPointingDevice.PointerType.Eraser:
                 self.editor.commit_text_edits()
                 self._pen_erasing = True
@@ -211,10 +302,17 @@ class CanvasView(QGraphicsView):
             hit = self._annotation_at(vp)
             if hit is not None and getattr(hit, "is_editing", lambda: False)():
                 return False
+            if self._drawing is not None and not self._tablet_stroke:
+                # with Wintab the driver's mouse copy of this tap can arrive first and start
+                # a plain stroke; the pressure stroke replaces it
+                self.scene().removeItem(self._drawing)
+                self._drawing = None
             self.editor.commit_text_edits()
             self.scene().clearSelection()
             color, size = self.editor.tool_style("pen")
             item = StrokeItem(color, size, pressure=True)
+            item.set_outline(self.editor.tool_outline("pen"))
+            item.set_live(True)
             item.setZValue(self.editor.next_z("pen"))
             self.scene().addItem(item)
             item.add_point(self._scene_pos(pos), e.pressure())
@@ -292,7 +390,14 @@ class CanvasView(QGraphicsView):
         self.editor.insert_image(img, self._scene_pos(e.position()))
 
     # ------------------------------------------------------------- mouse
+    def _pen_busy(self) -> bool:
+        """A pen stroke or pen eraser is running from tablet events. With Wintab the tablet
+        driver also sends its own mouse copy of the pen; that must not draw a second time."""
+        return self._tablet_stroke or self._pen_erasing
+
     def mousePressEvent(self, e) -> None:
+        if self._pen_busy():
+            return
         pos = e.position().toPoint()
         sp = self.mapToScene(pos)
         if e.button() == Qt.MiddleButton or (e.button() == Qt.LeftButton and self._space):
@@ -304,6 +409,9 @@ class CanvasView(QGraphicsView):
             return
         if self.tool == "crop":
             self._crop_press(pos, sp)
+            return
+        if e.modifiers() & Qt.AltModifier and self.tool in COLOR_TOOLS:
+            self.editor.pick_color(self._scene_pos(e.position()))
             return
         h = self._handle_at(pos)
         if h:
@@ -327,6 +435,8 @@ class CanvasView(QGraphicsView):
             scene.clearSelection()
             color, size = self.editor.tool_style(tool)
             item = StrokeItem(color, size, highlighter=(tool == "highlighter"))
+            item.set_outline(self.editor.tool_outline(tool))
+            item.set_live(True)
             item.setZValue(self.editor.next_z(tool))
             scene.addItem(item)
             item.add_point(sp)
@@ -342,6 +452,7 @@ class CanvasView(QGraphicsView):
         color, size = self.editor.tool_style(tool)
         if tool == "text":
             item = TextItem(color, size)
+            item.set_outline(self.editor.tool_outline(tool))
             item.setPos(sp - QPointF(4, size * 0.75))
             item.setZValue(self.editor.next_z(tool))
             scene.addItem(item)
@@ -350,6 +461,7 @@ class CanvasView(QGraphicsView):
             return
         if tool == "step":
             item = StepItem(color, size, self.editor.next_step_number())
+            item.set_outline(self.editor.tool_outline(tool))
             item.setPos(sp)
             item.setZValue(self.editor.next_z(tool))
             scene.addItem(item)
@@ -359,12 +471,15 @@ class CanvasView(QGraphicsView):
             item = LineItem(color, size, sp, arrow=(tool == "arrow"))
         else:
             item = BOX_TOOLS[tool](color, size, sp)
+        item.set_outline(self.editor.tool_outline(tool))
         if tool != "blur":
             item.setZValue(self.editor.next_z(tool))
         scene.addItem(item)
         self._drawing = item
 
     def mouseMoveEvent(self, e) -> None:
+        if self._pen_busy():
+            return
         pos = e.position().toPoint()
         sp = self.mapToScene(pos)
         shift = bool(e.modifiers() & Qt.ShiftModifier)
@@ -393,9 +508,13 @@ class CanvasView(QGraphicsView):
             return
         super().mouseMoveEvent(e)
         if not e.buttons():
+            # the Alt release can go to another window (Alt+Tab): trust the modifiers
+            self._picking = bool(e.modifiers() & Qt.AltModifier)
             self._update_cursor(pos)
 
     def mouseReleaseEvent(self, e) -> None:
+        if self._pen_busy():
+            return
         pos = e.position().toPoint()
         if self._pan is not None and e.button() in (Qt.MiddleButton, Qt.LeftButton):
             self._pan = None
@@ -447,22 +566,17 @@ class CanvasView(QGraphicsView):
         scene = self.scene()
         if isinstance(item, StrokeItem):
             self.editor.push(AddCommand(scene, [item], "Draw"))
+            item.set_live(False)           # drawn directly until now; a cached picture from here
             return
         if isinstance(item, LineItem):
             tiny = (item.p2 - item.p1).manhattanLength() < 4
         else:
             tiny = item.rect.width() < 4 or item.rect.height() < 4
-        if tiny and isinstance(item, CalloutItem):
-            item.set_end(item.rect.topLeft() + QPointF(220, 80))
-            tiny = False
         if tiny:
             scene.removeItem(item)
             return
         self.editor.push(AddCommand(scene, [item], "Add shape"))
         item.setSelected(True)
-        if isinstance(item, CalloutItem):
-            self.editor.register_new_text(item, already_added=True)
-            item.start_editing()
 
     def _erase(self, view_pos: QPoint) -> None:
         # sweep along the segment since the last event so fast swipes don't skip strokes
@@ -506,6 +620,13 @@ class CanvasView(QGraphicsView):
             self._space = True
             self._update_cursor(None)
             return
+        if key == Qt.Key_Alt:
+            self._picking = True         # hold Alt for the colour picker, like Photoshop
+            self._update_cursor(None)
+            return
+        if e.text() in (",", ".") and not mods & (Qt.ControlModifier | Qt.AltModifier):
+            self.editor.step_size(-1 if e.text() == "," else 1)
+            return
         if key in (Qt.Key_Delete, Qt.Key_Backspace):
             self.editor.delete_selected()
             return
@@ -531,7 +652,19 @@ class CanvasView(QGraphicsView):
             self._space = False
             self._update_cursor(None)
             return
+        if e.key() == Qt.Key_Alt:
+            self._picking = False
+            self._update_cursor(None)
+            e.accept()                   # no menu mode on Alt release
+            return
         super().keyReleaseEvent(e)
+
+    def focusOutEvent(self, e) -> None:
+        # keys released in another window never reach us
+        if self._space or self._picking:
+            self._space = self._picking = False
+            self._update_cursor(None)
+        super().focusOutEvent(e)
 
     def _nudge(self, key, step: int) -> None:
         dx = {Qt.Key_Left: -step, Qt.Key_Right: step}.get(key, 0)
@@ -608,7 +741,7 @@ class CanvasView(QGraphicsView):
             image.addRect(QRectF(self.editor.base_rect()))
             frame = QPainterPath()
             frame.addRect(self.crop_rect)
-            painter.fillPath(frame.subtracted(image), EXPAND_FILL)     # area being added
+            painter.fillPath(frame.subtracted(image), self._checker())  # transparent area added
             painter.fillPath(image.subtracted(frame), QColor(0, 0, 0, 140))   # area cut away
             painter.setBrush(Qt.NoBrush)
             r = self.crop_rect
@@ -619,7 +752,7 @@ class CanvasView(QGraphicsView):
                 painter.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
                 painter.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
             # Snipping-tool style corner brackets and edge bars; a dark outline keeps them
-            # visible over the white of an enlarged canvas
+            # visible over the checkerboard of an enlarged canvas
             L = min(22 / scale, r.width() / 3, r.height() / 3)
             for color, frame_w, bar_w in ((QColor(0, 0, 0, 150), 3.5, 6.5),
                                           (QColor("white"), 1.5, 4)):

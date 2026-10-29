@@ -121,14 +121,13 @@ class ScrollCapture(QObject):
 
     def __init__(self, shot: ScreenShot, local_rect: QRect, auto_scroll: bool, parent=None):
         super().__init__(parent)
-        self.screen = shot.screen
+        self.shot = shot
         self.dpr = shot.dpr
         self.local_rect = local_rect
         self.device_rect = QRect(round(local_rect.x() * self.dpr), round(local_rect.y() * self.dpr),
                                  round(local_rect.width() * self.dpr),
                                  round(local_rect.height() * self.dpr))
-        geo = self.screen.geometry()
-        self.global_rect = local_rect.translated(geo.topLeft())
+        self.global_rect = local_rect.translated(shot.geo.topLeft())
         center = local_rect.center()
         self.phys_center = QPoint(shot.phys_origin.x() + round(center.x() * self.dpr),
                                   shot.phys_origin.y() + round(center.y() * self.dpr))
@@ -157,7 +156,7 @@ class ScrollCapture(QObject):
         QTimer.singleShot(120, lambda: self.timer.start(330))
 
     def _place_toolbar(self) -> None:
-        geo = self.screen.geometry()
+        geo = self.shot.live_screen().geometry()
         tb = self.toolbar
         r = self.global_rect
         x = max(geo.left() + 4, min(r.center().x() - tb.width() // 2, geo.right() - tb.width() - 4))
@@ -169,7 +168,7 @@ class ScrollCapture(QObject):
         tb.move(x, y)
 
     def _grab(self) -> QImage:
-        return grab_screen(self.screen).image.copy(self.device_rect)
+        return grab_screen(self.shot.live_screen()).image.copy(self.device_rect)
 
     def _scroll(self) -> None:
         if platform_win.IS_WIN:

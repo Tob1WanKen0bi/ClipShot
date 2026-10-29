@@ -76,6 +76,15 @@ class Settings:
         self._set("theme", value)
 
     @property
+    def capture_delay(self) -> int:
+        """Seconds to wait before a screenshot, 0-5 (lets you open a menu first)."""
+        return max(0, min(5, self._get("capture_delay", 0, int)))
+
+    @capture_delay.setter
+    def capture_delay(self, value: int) -> None:
+        self._set("capture_delay", int(value))
+
+    @property
     def hotkey_video(self) -> str:
         return self._get("hotkey_video", "Shift+Print")
 
@@ -108,6 +117,18 @@ class Settings:
     @ffmpeg_path.setter
     def ffmpeg_path(self, value: str) -> None:
         self._set("ffmpeg_path", value)
+
+    @property
+    def tablet_input(self) -> str:
+        """How pen tablets are read on Windows: "ink" (Windows Ink, the default) or "wintab"
+        (the tablet driver's Wintab interface, for Wacom tablets with Windows Ink turned off).
+        Read once when ScreenSnap starts."""
+        value = self._get("tablet_input", "ink")
+        return value if value in ("ink", "wintab") else "ink"
+
+    @tablet_input.setter
+    def tablet_input(self, value: str) -> None:
+        self._set("tablet_input", value)
 
     @property
     def show_tray(self) -> bool:
@@ -149,7 +170,40 @@ class Settings:
 
     def set_tool_style(self, tool: str, color: str, size: int) -> None:
         self._s.setValue(f"tools/{tool}/color", color)
-        self._s.setValue(f"tools/{tool}/size", size)
+        self._set(f"tools/{tool}/size", size)
+
+    def tool_outline(self, tool: str) -> str:
+        """Second colour drawn around the tool's strokes; empty for none."""
+        return self._get(f"tools/{tool}/outline", "")
+
+    def set_tool_outline(self, tool: str, color: str) -> None:
+        self._set(f"tools/{tool}/outline", color)
+
+    @property
+    def last_tool(self) -> str:
+        """The editor tool in use when it was last closed; it starts with that one again."""
+        return self._get("tools/last", "pen")
+
+    @last_tool.setter
+    def last_tool(self, value: str) -> None:
+        self._set("tools/last", value)
+
+    @property
+    def gif_fps(self) -> int:
+        return self._get("video/gif_fps", 15, int)
+
+    @gif_fps.setter
+    def gif_fps(self, value: int) -> None:
+        self._set("video/gif_fps", int(value))
+
+    @property
+    def gif_width(self) -> int:
+        """Width of exported GIFs in pixels; 0 keeps the recording's size."""
+        return self._get("video/gif_width", 800, int)
+
+    @gif_width.setter
+    def gif_width(self, value: int) -> None:
+        self._set("video/gif_width", int(value))
 
     # --- helpers ---------------------------------------------------------
     def new_capture_path(self, suffix: str = ".png") -> Path:

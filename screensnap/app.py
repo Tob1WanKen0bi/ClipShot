@@ -12,8 +12,8 @@ from PySide6.QtGui import QAction, QImage
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from . import document, icons, media, platform_win, theme
-from .capture import CaptureSession
+from . import document, ffmpeg_setup, icons, media, platform_win, theme
+from .capture import CaptureSession, Countdown
 from .editor import EditorWindow
 from .recorder import RecordSession
 from .scrolling import ScrollCapture
@@ -36,6 +36,7 @@ class ScreenSnap(QObject):
         self._session = None
         self._scroller = None
         self._recorder: RecordSession | None = None
+        self._countdown: Countdown | None = None
         self._hotkeys = None
         self._editor_hidden = False
 
@@ -76,7 +77,8 @@ class ScreenSnap(QObject):
     def _update_tray_labels(self) -> None:
         s = self.settings
         recording = self._recorder is not None
-        for act, label, key in ((self._act_capture, "Capture", s.hotkey_capture),
+        capture = f"Capture ({s.capture_delay} s delay)" if s.capture_delay else "Capture"
+        for act, label, key in ((self._act_capture, capture, s.hotkey_capture),
                                 (self._act_scroll, "Scrolling capture", s.hotkey_scroll),
                                 (self._act_video, "Stop recording" if recording else "Record video",
                                  s.hotkey_video)):
@@ -144,6 +146,7 @@ class ScreenSnap(QObject):
         ed = EditorWindow(self.settings)
         ed.capture_requested.connect(self.start_capture)
         ed.settings_requested.connect(self.show_settings)
+        ed.delay_changed.connect(self._update_tray_labels)
         ed.destroyed.connect(
             lambda _=None, e=ed: setattr(self, "editor", None) if self.editor is e else None)
         self.editor = ed
@@ -200,12 +203,17 @@ class ScreenSnap(QObject):
 
     # ------------------------------------------------------------ capture flow
     def _busy(self) -> bool:
-        return any(x is not None for x in (self._session, self._scroller, self._recorder))
+        return any(x is not None for x in (self._session, self._scroller, self._recorder,
+                                           self._countdown))
 
     def start_capture(self, mode: str) -> None:
         if self._recorder is not None:
             if mode == "video":
                 self._recorder.stop()      # the video hotkey toggles recording
+            return
+        if self._countdown is not None:
+            if mode == "image":
+                self._countdown.skip()     # pressed again during the delay: capture now
             return
         if self._busy():
             return
@@ -223,18 +231,28 @@ class ScreenSnap(QObject):
             QMessageBox.information(None, "ScreenSnap", "Screen recording needs an X11 session; "
                                     "it does not work under Wayland yet.")
             return False
-        if media.find_ffmpeg(self.settings.ffmpeg_path) is None:
-            QMessageBox.information(None, "ScreenSnap", media.INSTALL_HINT)
-            return False
-        return True
+        ed = self.editor if self.editor is not None and self.editor.isVisible() else None
+        # no ffmpeg yet: offer to download it, then go on recording
+        return ffmpeg_setup.ensure_ffmpeg(self.settings, ed, "record videos") is not None
 
-    def _begin(self, mode: str) -> None:
+    def _begin(self, mode: str, delayed: bool = False) -> None:
+        delay = self.settings.capture_delay if mode == "image" else 0
+        if delay and not delayed:
+            self._countdown = Countdown(delay)
+            self._countdown.finished.connect(lambda: self._after_countdown(mode))
+            self._countdown.cancelled.connect(self._on_cancel)
+            self._countdown.start()
+            return
         self._session = CaptureSession(mode, self)
         self._session.captured.connect(self._on_captured)
         self._session.region_selected.connect(
             self._on_video_region if mode == "video" else self._on_scroll_region)
         self._session.cancelled.connect(self._on_cancel)
         self._session.start()
+
+    def _after_countdown(self, mode: str) -> None:
+        self._countdown = None
+        self._begin(mode, delayed=True)
 
     def _restore_editor(self) -> None:
         if self._editor_hidden and self.editor is not None:
@@ -246,25 +264,37 @@ class ScreenSnap(QObject):
         self._session = None
         self._scroller = None
         self._recorder = None
+        self._countdown = None
         self._update_tray_labels()
         self._restore_editor()
 
     def _on_scroll_region(self, shot, rect) -> None:
         self._session = None
-        self._scroller = ScrollCapture(shot, rect, self.settings.auto_scroll, self)
-        self._scroller.finished.connect(self._on_captured)
-        self._scroller.cancelled.connect(self._on_cancel)
-        self._scroller.start()
+        try:
+            self._scroller = ScrollCapture(shot, rect, self.settings.auto_scroll, self)
+            self._scroller.finished.connect(self._on_captured)
+            self._scroller.cancelled.connect(self._on_cancel)
+            self._scroller.start()
+        except Exception as err:          # never leave the editor hidden behind an error
+            self._start_failed("Scrolling capture", err)
 
     def _on_video_region(self, shot, rect) -> None:
         self._session = None
-        ffmpeg = media.find_ffmpeg(self.settings.ffmpeg_path)
-        self._recorder = RecordSession(shot, rect, self.settings, ffmpeg, self)
-        self._recorder.finished.connect(self._on_recorded)
-        self._recorder.cancelled.connect(self._on_cancel)
-        self._recorder.failed.connect(self._on_record_failed)
-        self._recorder.start()
+        try:
+            ffmpeg = media.find_ffmpeg(self.settings.ffmpeg_path)
+            self._recorder = RecordSession(shot, rect, self.settings, ffmpeg, self)
+            self._recorder.finished.connect(self._on_recorded)
+            self._recorder.cancelled.connect(self._on_cancel)
+            self._recorder.failed.connect(self._on_record_failed)
+            self._recorder.start()
+        except Exception as err:
+            self._start_failed("Recording", err)
+            return
         self._update_tray_labels()
+
+    def _start_failed(self, what: str, err: Exception) -> None:
+        self._on_cancel()
+        QMessageBox.warning(None, "ScreenSnap", f"{what} could not start:\n\n{err}")
 
     def _on_recorded(self, path: Path) -> None:
         self._recorder = None
@@ -332,6 +362,10 @@ def main(argv: list[str] | None = None) -> int:
     if sys.platform == "win32":
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ScreenSnap.ScreenSnap")
+        if Settings().tablet_input == "wintab" and "QT_QPA_PLATFORM" not in os.environ:
+            # Qt only reads pen pressure through the driver's Wintab interface when its
+            # Windows Ink (pointer) input is off; needed for Wacom with Windows Ink disabled
+            os.environ["QT_QPA_PLATFORM"] = "windows:nowmpointer"
 
     qapp = QApplication(sys.argv[:1])
     qapp.setApplicationName("ScreenSnap")

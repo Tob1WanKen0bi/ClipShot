@@ -10,13 +10,13 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel, QMes
                                QVBoxLayout, QWidget)
 
 try:
-    from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+    from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
     from PySide6.QtMultimediaWidgets import QVideoWidget
     HAVE_PLAYER = True
 except ImportError:          # PySide6-Addons missing: export still works, no preview
     HAVE_PLAYER = False
 
-from .. import icons, media
+from .. import ffmpeg_setup, icons, media
 
 GIF_WIDTHS = [("Original size", 0), ("1280 px wide", 1280), ("960 px wide", 960),
               ("800 px wide", 800), ("640 px wide", 640), ("480 px wide", 480)]
@@ -45,7 +45,7 @@ class Timeline(QWidget):
         self.setMinimumHeight(40)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("Click to jump · drag the bars at the ends to trim")
+        self.setToolTip("Click to jump · drag the bars at the ends to trim, or press [ and ]")
 
     def set_duration(self, ms: int) -> None:
         self.duration = max(0, ms)
@@ -127,6 +127,7 @@ class VideoPage(QWidget):
         self.editor = editor
         self.path: Path | None = None
         self._primed = False
+        self._span: tuple[float, float] | None = None     # frame on screen, in ms
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 16, 16, 10)
         lay.setSpacing(10)
@@ -138,6 +139,7 @@ class VideoPage(QWidget):
             self.screen = QVideoWidget()
             self.screen.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
             self.player.setVideoOutput(self.screen)
+            self.screen.videoSink().videoFrameChanged.connect(self._frame_shown)
             self.player.durationChanged.connect(self._duration)
             self.player.positionChanged.connect(self._position)
             self.player.playbackStateChanged.connect(self._state)
@@ -154,7 +156,7 @@ class VideoPage(QWidget):
         self.play = QToolButton()
         self.play.setIconSize(QSize(22, 22))
         self.play.setAutoRaise(True)
-        self.play.setToolTip("Play / pause (Space)")
+        self.play.setToolTip("Play / pause (Space)\n← → one frame · Shift+← → one second")
         self.play.clicked.connect(self.toggle_play)
         self.timeline = Timeline()
         self.timeline.seek.connect(self._seek)
@@ -169,19 +171,35 @@ class VideoPage(QWidget):
         row2 = QHBoxLayout()
         self.trim_label = QLabel()
         self.trim_label.setStyleSheet("color:gray;")
+        set_in = QPushButton("[  Start here")
+        set_in.setToolTip("Make the frame on screen the first frame of the export ( [ )")
+        set_in.clicked.connect(self.set_in_here)
+        set_out = QPushButton("End here  ]")
+        set_out.setToolTip("Make the frame on screen the last frame of the export ( ] )")
+        set_out.clicked.connect(self.set_out_here)
         reset = QPushButton("Reset trim")
         reset.clicked.connect(self._reset_trim)
-        row2.addWidget(self.trim_label)
+        for w in (set_in, set_out, reset):
+            w.setFocusPolicy(Qt.NoFocus)      # keep Space / arrows / [ ] for the player
+        row2.addWidget(set_in)
+        row2.addWidget(set_out)
         row2.addWidget(reset)
+        row2.addSpacing(8)
+        row2.addWidget(self.trim_label)
         row2.addStretch(1)
+        settings = editor.settings
         self.gif_fps = QComboBox()
         for f in GIF_FPS:
             self.gif_fps.addItem(f"{f} fps", f)
-        self.gif_fps.setCurrentIndex(1)
+        self.gif_fps.setCurrentIndex(max(0, self.gif_fps.findData(settings.gif_fps)))
+        self.gif_fps.currentIndexChanged.connect(
+            lambda _i: setattr(settings, "gif_fps", self.gif_fps.currentData()))
         self.gif_width = QComboBox()
         for label, w in GIF_WIDTHS:
             self.gif_width.addItem(label, w)
-        self.gif_width.setCurrentIndex(3)
+        self.gif_width.setCurrentIndex(max(0, self.gif_width.findData(settings.gif_width)))
+        self.gif_width.currentIndexChanged.connect(
+            lambda _i: setattr(settings, "gif_width", self.gif_width.currentData()))
         self.gif_width.setToolTip("GIFs get big quickly; a smaller width keeps them light")
         self.mp4_btn = QPushButton("Export MP4…")
         self.gif_btn = QPushButton("Export GIF…")
@@ -208,6 +226,7 @@ class VideoPage(QWidget):
     def load(self, path: Path) -> None:
         self.path = path
         self._primed = False
+        self._span = None
         self.timeline.set_duration(0)
         self.timeline.set_position(0)
         if self.player is not None:      # without a player, exports cover the whole video
@@ -231,6 +250,79 @@ class VideoPage(QWidget):
         if not tl.trim_in <= self.player.position() < tl.trim_out - 50:
             self.player.setPosition(tl.trim_in)
         self.player.play()
+
+    def frame_ms(self) -> float:
+        """Length of one frame; recordings are 30 fps unless the file says otherwise."""
+        fps = 0.0
+        if self.player is not None:
+            try:
+                fps = float(self.player.metaData().value(QMediaMetaData.Key.VideoFrameRate) or 0)
+            except (TypeError, ValueError):
+                pass
+        return 1000.0 / (fps if fps > 1 else 30.0)
+
+    def _frame_shown(self, frame) -> None:
+        if frame.isValid() and frame.endTime() > frame.startTime() >= 0:
+            self._span = (frame.startTime() / 1000, frame.endTime() / 1000)
+
+    def step(self, frames: int = 0, ms: int = 0) -> None:
+        """Pause and move by whole frames (arrow keys) or by milliseconds (Shift+arrows)."""
+        if self.player is None or self.path is None or not self.timeline.duration:
+            return
+        if self.player.playbackState() == QMediaPlayer.PlayingState:
+            self.player.pause()
+        last = self.timeline.duration - 1
+        pos = self.player.position()
+        if frames:
+            # aim for the middle of the neighbouring frame, measured from the frame on
+            # screen: recordings report an average rate (29.6 fps) that drifts off the
+            # real 30 fps frame grid after a few dozen steps
+            start, end = self._span or (0.0, 0.0)
+            if start <= pos < end:
+                length = end - start
+                pos = (end if frames > 0 else start) + (frames - (0.5 if frames > 0 else -0.5)) * length
+            else:
+                fd = self.frame_ms()
+                pos = (int(pos // fd) + frames + 0.5) * fd
+        else:
+            pos += ms
+        pos = int(min(max(0, pos), last))
+        self.player.setPosition(pos)
+        self._position(pos)
+
+    def _shown_frame(self) -> tuple[float, float] | None:
+        """(start, end) in ms of the frame on screen, if it is the one at the playhead."""
+        if self._span and self._span[0] <= self.player.position() < self._span[1]:
+            return self._span
+        return None
+
+    def set_in_here(self) -> None:
+        """[ : the frame on screen becomes the first frame of the export."""
+        tl = self.timeline
+        if self.player is None or not tl.duration:
+            return
+        frame = self._shown_frame()
+        # the frame's own start, so ffmpeg's accurate seek keeps this frame
+        pos = int(frame[0]) if frame else self.player.position()
+        tl.trim_in = max(0, min(pos, tl.duration - 100))
+        if tl.trim_out <= tl.trim_in + 50:
+            tl.trim_out = tl.duration
+        tl.update()
+        self._trimmed(tl.trim_in, tl.trim_out)
+
+    def set_out_here(self) -> None:
+        """] : the frame on screen becomes the last frame of the export."""
+        tl = self.timeline
+        if self.player is None or not tl.duration:
+            return
+        frame = self._shown_frame()
+        # halfway through the frame: it is kept, the next one is not
+        pos = int((frame[0] + frame[1]) / 2) if frame else self.player.position()
+        tl.trim_out = max(50, min(pos, tl.duration))
+        if tl.trim_in >= tl.trim_out - 50:
+            tl.trim_in = 0
+        tl.update()
+        self._trimmed(tl.trim_in, tl.trim_out)
 
     def _duration(self, ms: int) -> None:
         self.timeline.set_duration(ms)
@@ -264,7 +356,8 @@ class VideoPage(QWidget):
             self.trim_label.setText(f"Trimmed to {fmt(a, True)} – {fmt(b, True)}  "
                                     f"({fmt(b - a, True)})")
         else:
-            self.trim_label.setText("Drag the bars at the ends of the timeline to trim")
+            self.trim_label.setText("Space play/pause  ·  ← → one frame  ·  Shift+← → one second"
+                                    "  ·  [ ] set start and end")
 
     def _reset_trim(self) -> None:
         self.timeline.set_duration(self.timeline.duration)
@@ -274,9 +367,8 @@ class VideoPage(QWidget):
     def export(self, kind: str) -> None:
         if self.path is None:
             return
-        ffmpeg = media.find_ffmpeg(self.editor.settings.ffmpeg_path)
+        ffmpeg = ffmpeg_setup.ensure_ffmpeg(self.editor.settings, self, "export videos")
         if not ffmpeg:
-            QMessageBox.information(self, "ScreenSnap", media.INSTALL_HINT)
             return
         suffix = ".gif" if kind == "gif" else ".mp4"
         default = self.path.with_name(self.path.stem + ("" if kind == "gif" else "_export")

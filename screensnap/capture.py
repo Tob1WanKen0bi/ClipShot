@@ -21,11 +21,21 @@ DIM = QColor(0, 0, 0, 115)
 
 @dataclass
 class ScreenShot:
-    screen: QScreen
+    screen: QScreen      # only valid right away; use live_screen() / geo later
     image: QImage        # device pixels
     pixmap: QPixmap      # same, with devicePixelRatio set
     dpr: float
     phys_origin: QPoint  # top-left in physical virtual-desktop pixels
+    geo: QRect           # the screen's logical geometry when it was grabbed
+    name: str
+
+    def live_screen(self) -> QScreen:
+        """Windows replaces QScreen objects when displays are reconfigured (scaling,
+        resolution, a monitor waking up), so look the screen up again by name."""
+        for s in QGuiApplication.screens():
+            if s.name() == self.name:
+                return s
+        return QGuiApplication.screenAt(self.geo.center()) or QGuiApplication.primaryScreen()
 
 
 def _external_grab() -> QImage | None:
@@ -59,7 +69,8 @@ def grab_screen(screen: QScreen, origins: dict | None = None) -> ScreenShot:
     img.setDevicePixelRatio(1.0)    # captures are handled in raw device pixels everywhere
     origins = origins if origins is not None else platform_win.monitor_origins()
     ox, oy = origins.get(screen.name(), (geo.x(), geo.y()))
-    return ScreenShot(screen, img.convertToFormat(QImage.Format_RGB32), pm, dpr, QPoint(ox, oy))
+    return ScreenShot(screen, img.convertToFormat(QImage.Format_RGB32), pm, dpr, QPoint(ox, oy),
+                      QRect(geo), screen.name())
 
 
 def _looks_black(img: QImage) -> bool:
@@ -70,6 +81,66 @@ def _looks_black(img: QImage) -> bool:
 def grab_all() -> list[ScreenShot]:
     origins = platform_win.monitor_origins()
     return [grab_screen(s, origins) for s in QGuiApplication.screens()]
+
+
+class Countdown(QWidget):
+    """Delay before a screenshot. It never takes focus, so a menu opened during the delay
+    stays open. Click it to cancel."""
+    finished = Signal()
+    cancelled = Signal()
+
+    def __init__(self, seconds: int) -> None:
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+                         | Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setCursor(Qt.PointingHandCursor)
+        self.left = seconds
+        self.resize(250, 96)
+        self.timer = QTimer(self, interval=1000)
+        self.timer.timeout.connect(self._tick)
+
+    def start(self) -> None:
+        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        geo = screen.availableGeometry()
+        self.move(geo.center().x() - self.width() // 2, geo.top() + 40)
+        self.show()
+        platform_win.exclude_from_capture(self)
+        self.timer.start()
+
+    def skip(self) -> None:
+        """Capture now instead of waiting for the rest of the delay."""
+        self.left = 1
+        self._tick()
+
+    def _tick(self) -> None:
+        self.left -= 1
+        if self.left > 0:
+            self.update()
+            return
+        self.timer.stop()
+        self.close()
+        # give the window a moment to leave the screen before it is grabbed
+        QTimer.singleShot(150, self.finished.emit)
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(30, 30, 30, 230))
+        p.drawRoundedRect(QRectF(self.rect()), 14, 14)
+        p.setPen(QColor("#ff7a1a"))
+        p.setFont(QFont("Segoe UI", 30, QFont.Bold))
+        p.drawText(QRect(0, 4, self.width(), 58), Qt.AlignCenter, str(self.left))
+        p.setPen(QColor(230, 230, 230))
+        p.setFont(QFont("Segoe UI", 9))
+        p.drawText(QRect(0, 60, self.width(), 28), Qt.AlignCenter,
+                   "Screenshot in… · click here to cancel")
+
+    def mousePressEvent(self, _e) -> None:
+        self.timer.stop()
+        self.close()
+        self.cancelled.emit()
 
 
 class CaptureOverlay(QWidget):

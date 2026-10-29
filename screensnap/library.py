@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QInputDialog, QL
 from . import document, icons, media
 
 THUMB = QSize(120, 76)
+TRAY_LIMIT = 20
 PATH_ROLE = Qt.UserRole + 1
 MTIME_ROLE = Qt.UserRole + 2
 
@@ -144,6 +145,7 @@ class CaptureList(QListWidget):
             except OSError:
                 pass      # deleted while we were listing
         files.sort(key=lambda t: t[0], reverse=True)
+        files = files[:TRAY_LIMIT]        # older ones stay in the folder (Open folder button)
         existing = {self.item(i).data(PATH_ROLE): self.item(i) for i in range(self.count())}
         wanted = {str(p) for _m, p in files}
         for path, item in list(existing.items()):

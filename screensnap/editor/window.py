@@ -2,10 +2,12 @@
 Photoshop), the open capture in the middle and every capture in a tray along the bottom."""
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
-from PySide6.QtCore import (QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QUrl,
-                            Signal)
+import numpy as np
+from PySide6.QtCore import (QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer,
+                            QUrl, Signal)
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QDrag, QFont,
                            QGuiApplication, QImage, QKeySequence, QPainter, QPalette, QPen,
                            QPixmap, QUndoStack)
@@ -17,21 +19,22 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDi
 
 from .. import document, icons, media, theme
 from ..document import Doc
-from ..library import CaptureList, copy_file_to_clipboard, show_in_folder
-from .canvas import EXPAND_FILL, CanvasView
-from .commands import AddCommand, CropCommand, RemoveCommand, StateCommand
-from .items import ImageItem, StepItem, item_from_state
+from ..library import TRAY_LIMIT, CaptureList, copy_file_to_clipboard, show_in_folder
+from .canvas import CanvasView
+from .commands import AddCommand, CropCommand, MoveCommand, RemoveCommand, StateCommand
+from .items import OUTLINE_KINDS, ImageItem, StepItem, item_from_state
 from .video import VideoPage
 
 INK_COLORS = ["#000000", "#FFFFFF", "#7A7574", "#E81123", "#FF8C00", "#FFE100",
               "#16C60C", "#00B7C3", "#0063B1", "#886CE4", "#E3008C", "#8E562E"]
 HIGHLIGHT_COLORS = ["#FFF100", "#FFB900", "#FF4F4F", "#FF66FF", "#B4A0FF",
                     "#00E5FF", "#7CFC00", "#2BFFA8"]
+OUTLINE_COLORS = ["#FFFFFF", "#000000", "#7A7574", "#FFE100"]
 
 # name, tooltip, default color, default size, (min, max) -- None = no style popup
 TOOLS = [
     ("select", "Select & move (V)", None),
-    ("pen", "Ballpoint pen (P)", ("#E81123", 4, (1, 30), "Thickness")),
+    ("pen", "Ballpoint pen (B)", ("#E81123", 4, (1, 30), "Thickness")),
     ("highlighter", "Highlighter (H)", ("#FFF100", 18, (6, 48), "Thickness")),
     ("eraser", "Eraser – removes whole strokes (E)", None),
     None,
@@ -41,9 +44,8 @@ TOOLS = [
     ("ellipse", "Ellipse (O) – Shift for circle", ("#E81123", 4, (1, 20), "Thickness")),
     None,
     ("text", "Text (T)", ("#E81123", 28, (10, 120), "Font size")),
-    ("callout", "Callout (K)", ("#0063B1", 20, (10, 72), "Font size")),
     ("step", "Step number (N)", ("#E81123", 36, (16, 96), "Size")),
-    ("blur", "Pixelate (B)", ("#000000", 12, (3, 40), "Block size")),
+    ("blur", "Pixelate (P)", ("#000000", 12, (3, 40), "Block size")),
     None,
     ("crop", "Crop or enlarge the canvas (C)", None),
 ]
@@ -51,14 +53,29 @@ TOOL_INFO = {t[0]: t for t in TOOLS if t}
 PAGES = {"image": 0, "video": 1, "empty": 2}
 
 
+def _canvas(img: QImage, rect: QRect) -> QImage:
+    """The part of img inside rect. Where rect reaches past img, the canvas is transparent."""
+    if img.rect().contains(rect):
+        return img.copy(rect)
+    out = QImage(rect.size(), QImage.Format_ARGB32_Premultiplied)
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    p.drawImage(-rect.x(), -rect.y(), img)
+    p.end()
+    return out
+
+
 class StylePopup(QFrame):
     """Flyout with colour swatches and a size slider, like the Snipping Tool pen menu."""
 
-    def __init__(self, parent, tool: str, color: QColor, size: int, on_change) -> None:
+    def __init__(self, parent, tool: str, color: QColor, size: int, on_change,
+                 outline: QColor | None = None, on_outline=None) -> None:
         super().__init__(parent, Qt.Popup)
         _, label, (dcol, dsize, (lo, hi), size_label) = TOOL_INFO[tool]
         self.on_change = on_change
+        self.on_outline = on_outline
         self.color = QColor(color)
+        self.outline = outline
         self.setFrameShape(QFrame.StyledPanel)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 12, 14, 12)
@@ -99,6 +116,52 @@ class StylePopup(QFrame):
         row.addWidget(self.value)
         lay.addLayout(row)
 
+        self.outline_buttons: list[tuple[QToolButton, str | None]] = []
+        if tool in OUTLINE_KINDS:
+            # a second colour around the strokes keeps them readable on any background
+            orow = QHBoxLayout()
+            orow.setSpacing(6)
+            orow.addWidget(QLabel("Outline"))
+            orow.addSpacing(4)
+            for c in [None] + OUTLINE_COLORS:
+                b = QToolButton()
+                b.setFixedSize(24, 24)
+                b.setToolTip("No outline" if c is None else "Outline colour")
+                if c is None:
+                    b.setText("✕")
+                b.clicked.connect(lambda _=False, c=c: self._pick_outline(
+                    None if c is None else QColor(c)))
+                orow.addWidget(b)
+                self.outline_buttons.append((b, c))
+            more_outline = QToolButton()
+            more_outline.setText("…")
+            more_outline.setToolTip("Other outline colour")
+            more_outline.setAutoRaise(True)
+            more_outline.clicked.connect(self._custom_outline)
+            orow.addWidget(more_outline)
+            orow.addStretch(1)
+            lay.addLayout(orow)
+            self._mark_outline()
+
+    def _mark_outline(self) -> None:
+        current = self.outline.name().upper() if self.outline is not None else None
+        for b, c in self.outline_buttons:
+            ring = "#0078d4" if c == current else "rgba(128,128,128,0.6)"
+            bg = c if c is not None else "transparent"
+            b.setStyleSheet(f"QToolButton{{background:{bg};border:2px solid {ring};"
+                            "border-radius:12px;}QToolButton:hover{border-color:#0078d4;}")
+
+    def _pick_outline(self, c: QColor | None) -> None:
+        self.outline = c
+        self._mark_outline()
+        if self.on_outline:
+            self.on_outline(c)
+
+    def _custom_outline(self) -> None:
+        c = QColorDialog.getColor(self.outline or QColor("white"), self, "Pick an outline colour")
+        if c.isValid():
+            self._pick_outline(c)
+
     def _pick(self, c: QColor) -> None:
         self.color = c
         self.on_change(self.color, self.slider.value())
@@ -123,7 +186,8 @@ class SwatchButton(QToolButton):
         self.editor = editor
         self.setFixedSize(46, 54)
         self.setAutoRaise(True)
-        self.setToolTip("Colour and size of the current tool")
+        self.setToolTip("Colour and size of the current tool\n"
+                        ", and . make it thinner or thicker · hold Alt and click to pick a colour")
         self.clicked.connect(lambda: editor.show_style_popup(editor.view.tool, self))
 
     def paintEvent(self, e) -> None:
@@ -136,9 +200,15 @@ class SwatchButton(QToolButton):
         p.setRenderHint(QPainter.Antialiasing)
         text = self.palette().color(QPalette.WindowText)
         if self.editor.view.tool != "blur":
+            center = QPointF(self.width() / 2, 19)
+            outline = self.editor.tool_outline(self.editor.view.tool)
+            if outline is not None:
+                p.setPen(QPen(self.palette().color(QPalette.Mid), 1))
+                p.setBrush(outline)
+                p.drawEllipse(center, 15, 15)
             p.setPen(QPen(self.palette().color(QPalette.Mid), 1.5))
             p.setBrush(color)
-            p.drawEllipse(QPointF(self.width() / 2, 19), 11, 11)
+            p.drawEllipse(center, 11, 11)
         f = QFont(self.font())
         f.setPointSizeF(8)
         p.setFont(f)
@@ -227,6 +297,7 @@ class EditorWindow(QMainWindow):
     saved = Signal(Path)
     capture_requested = Signal(str)        # "image" | "scroll" | "video"
     settings_requested = Signal()
+    delay_changed = Signal()
 
     def __init__(self, settings, doc: Doc | None = None) -> None:
         super().__init__()
@@ -236,15 +307,20 @@ class EditorWindow(QMainWindow):
         self.mode = "empty"
         self.path: Path | None = None
         self._digest: str | None = None
-        self._loaded_items: list = []
+        # PySide does not keep scene items alive: undo commands hold the ones drawn, this list
+        # holds the rest (loaded from disk, or text still being typed)
+        self._kept_items: list = []
         self._icon_targets: list = []      # (widget or action, icon name), redone on theme change
         self._theme_pending = False
         self._z = 0
         self._styles: dict[str, tuple[QColor, int]] = {}
+        self._outlines: dict[str, QColor] = {}
         for name, info in TOOL_INFO.items():
             if info[2]:
                 col, size = settings.tool_style(name, info[2][0], info[2][1])
                 self._styles[name] = (QColor(col), size)
+            if name in OUTLINE_KINDS and QColor.isValidColorName(settings.tool_outline(name)):
+                self._outlines[name] = QColor(settings.tool_outline(name))
         self._prev_tool = "pen"
 
         self.scene = QGraphicsScene(self)
@@ -285,8 +361,10 @@ class EditorWindow(QMainWindow):
         self._build_statusbar()
         self._build_shortcuts()
         self.update_hotkey_tips()
-        self.select_tool("pen")
+        last = self.settings.last_tool
+        self.select_tool(last if last in TOOL_INFO and last != "crop" else "pen")
         QGuiApplication.styleHints().colorSchemeChanged.connect(lambda _s: self._schedule_theme())
+        QApplication.instance().installEventFilter(self)      # [ and ] for videos
         if doc is not None:
             self._load(doc)
         else:
@@ -328,6 +406,19 @@ class EditorWindow(QMainWindow):
         self.act_capture = self._action(tb, "capture", "Capture",
                                         lambda: self.capture_requested.emit("image"),
                                         with_text=True)
+        # the arrow beside Capture picks a delay, to open a menu before the screenshot
+        btn = tb.widgetForAction(self.act_capture)
+        btn.setPopupMode(QToolButton.MenuButtonPopup)
+        delay_menu = QMenu(btn)
+        delay_group = QActionGroup(delay_menu)
+        self.delay_actions = {}
+        for n in range(6):
+            a = delay_menu.addAction("No delay" if n == 0 else f"{n} second delay")
+            a.setCheckable(True)
+            a.triggered.connect(lambda _=False, n=n: self.set_capture_delay(n))
+            delay_group.addAction(a)
+            self.delay_actions[n] = a
+        btn.setMenu(delay_menu)
         self.act_scroll = self._action(tb, "scroll", "Scrolling capture",
                                        lambda: self.capture_requested.emit("scroll"),
                                        with_text=True)
@@ -433,16 +524,13 @@ class EditorWindow(QMainWindow):
         self.one_btn.setAutoRaise(True)
         self.one_btn.setToolTip("Actual size (Ctrl+1)")
         self.one_btn.clicked.connect(lambda: self.view.set_zoom(1.0))
-        tray = QToolButton()
-        tray.setText("Recent captures")
-        tray.setCheckable(True)
-        tray.setAutoRaise(True)
-        tray.setToolTip("Show or hide the tray of recent captures")
-        tray.setChecked(self.settings.show_tray)
-        self.tray.setVisible(self.settings.show_tray)
-        tray.toggled.connect(self._toggle_tray)
+        self.tray_btn = QToolButton()
+        self.tray_btn.setAutoRaise(True)
+        self.tray_btn.setToolTip(f"Show or hide the tray of your {TRAY_LIMIT} newest captures")
+        self.tray_btn.clicked.connect(lambda: self._toggle_tray(not self.tray.isVisibleTo(self)))
+        self._toggle_tray(self.settings.show_tray)
         sb.addWidget(self.path_label, 1)
-        sb.addPermanentWidget(tray)
+        sb.addPermanentWidget(self.tray_btn)
         for w in (self.size_label, self.fit_btn, self.one_btn, self.zoom_label):
             sb.addPermanentWidget(w)
         self._update_status()
@@ -473,18 +561,46 @@ class EditorWindow(QMainWindow):
         paste.setShortcutContext(Qt.WindowShortcut)
         paste.triggered.connect(self._paste_shortcut)
         self.addAction(paste)
+        # video player keys; only on while a video is open, so in images Space still pans
+        # and the arrows still nudge
+        self.video_keys = []
+        for key, slot in (("Space", self.video.toggle_play),
+                          ("Left", lambda: self.video.step(frames=-1)),
+                          ("Right", lambda: self.video.step(frames=1)),
+                          ("Shift+Left", lambda: self.video.step(ms=-1000)),
+                          ("Shift+Right", lambda: self.video.step(ms=1000))):
+            a = QAction(self)
+            a.setShortcut(QKeySequence(key))
+            a.setShortcutContext(Qt.WindowShortcut)
+            a.setEnabled(False)
+            a.triggered.connect(slot)
+            self.addAction(a)
+            self.video_keys.append(a)
+
+    def set_capture_delay(self, seconds: int) -> None:
+        self.settings.capture_delay = seconds
+        self.update_hotkey_tips()
+        self.delay_changed.emit()
 
     def update_hotkey_tips(self) -> None:
         s = self.settings
-        for a, label, key in ((self.act_capture, "Capture a region or window", s.hotkey_capture),
+        delay = s.capture_delay
+        self.delay_actions[delay].setChecked(True)
+        self.act_capture.setText(f"Capture ({delay} s)" if delay else "Capture")
+        capture_tip = "Capture a region or window" + (f" after {delay} s" if delay else "")
+        for a, label, key in ((self.act_capture, capture_tip, s.hotkey_capture),
                               (self.act_scroll, "Scrolling capture", s.hotkey_scroll),
                               (self.act_record, "Record a video of your screen", s.hotkey_video)):
             a.setToolTip(f"{label} ({key})" if key else label)
+        self.act_capture.setToolTip(self.act_capture.toolTip()
+                                    + "\nArrow: choose a delay of 1–5 seconds")
         self.empty.update_text(s)
 
     def _toggle_tray(self, on: bool) -> None:
         self.settings.show_tray = on
         self.tray.setVisible(on)
+        # say what a click does: a checked toggle looked like a label once it was off
+        self.tray_btn.setText("▾ Hide recent captures" if on else "▸ Show recent captures")
 
     def _initial_size(self) -> None:
         screen = QGuiApplication.screenAt(self.cursor().pos()) or QGuiApplication.primaryScreen()
@@ -499,6 +615,19 @@ class EditorWindow(QMainWindow):
     def showEvent(self, e) -> None:
         super().showEvent(e)
         QTimer.singleShot(0, self.view.fit)
+
+    def eventFilter(self, obj, e) -> bool:
+        # [ and ] set a video's in and out points. Matched by the typed character, not a
+        # shortcut: on German keyboards they are AltGr+8 / AltGr+9, which shortcuts miss.
+        if e.type() == QEvent.KeyPress and self.mode == "video" and \
+                isinstance(obj, QWidget) and obj.window() is self:
+            if e.text() == "[":
+                self.video.set_in_here()
+                return True
+            if e.text() == "]":
+                self.video.set_out_here()
+                return True
+        return super().eventFilter(obj, e)
 
     # ----------------------------------------------------------- theme
     def set_theme(self, key: str) -> None:
@@ -570,7 +699,7 @@ class EditorWindow(QMainWindow):
         self.undo.clear()
         for it in self.annotations():
             self.scene.removeItem(it)
-        self._loaded_items = []
+        self._kept_items = []
         self._z = 0
         self._digest = None
 
@@ -591,17 +720,19 @@ class EditorWindow(QMainWindow):
         self.drag_btn.setEnabled(mode != "empty")
         for w in (self.size_label, self.fit_btn, self.one_btn, self.zoom_label):
             w.setVisible(image)
+        for a in self.video_keys:
+            a.setEnabled(mode == "video")
 
     def _load(self, doc: Doc) -> None:
         self._clear_document()
-        self.set_base_image(doc.base.convertToFormat(QImage.Format_RGB32))
-        # PySide does not keep scene items alive; undo commands hold the ones drawn here,
-        # this list holds the ones loaded from disk
+        alpha = doc.base.hasAlphaChannel()
+        self.set_base_image(doc.base.convertToFormat(
+            QImage.Format_ARGB32_Premultiplied if alpha else QImage.Format_RGB32))
         for st in doc.items:
             item = item_from_state(st, doc.images.get(st.get("image", "")))
             if item is None:
                 continue
-            self._loaded_items.append(item)
+            self._kept_items.append(item)
             self.scene.addItem(item)
             z = st["z"]
             if st["kind"] == "highlighter":
@@ -768,6 +899,8 @@ class EditorWindow(QMainWindow):
         self.tool_buttons[name].setChecked(True)
         self.view.set_tool(name)
         cropping = name == "crop"
+        if not cropping and name != self.settings.last_tool:
+            self.settings.last_tool = name
         for a in (self.crop_sep, self.act_crop_ok, self.act_crop_cancel):
             a.setVisible(cropping)
         if cropping:
@@ -783,7 +916,8 @@ class EditorWindow(QMainWindow):
         if name not in self._styles:
             return
         color, size = self._styles[name]
-        popup = StylePopup(self, name, color, size, lambda c, s: self._style_changed(name, c, s))
+        popup = StylePopup(self, name, color, size, lambda c, s: self._style_changed(name, c, s),
+                           self.tool_outline(name), lambda c: self._outline_changed(name, c))
         btn = anchor or self.tool_buttons[name]
         popup.adjustSize()
         pos = btn.mapToGlobal(QPoint(btn.width() + 6, 0))
@@ -792,11 +926,52 @@ class EditorWindow(QMainWindow):
         popup.move(pos)
         popup.show()
 
+    def step_size(self, direction: int) -> None:
+        """, and . make the current tool thinner or thicker (and the selected elements of it)."""
+        tool = self.view.tool
+        if tool not in self._styles:
+            return
+        color, size = self._styles[tool]
+        _, _, (_, _, (lo, hi), label) = TOOL_INFO[tool]
+        new = max(lo, min(hi, size + direction * max(1, round(size * 0.1))))
+        if new != size:
+            self._style_changed(tool, color, new)
+        self.statusBar().showMessage(f"{label}: {new} px", 1500)
+
+    def pick_color(self, pos: QPointF) -> None:
+        """Alt-click: the colour under the cursor, annotations included, becomes the colour
+        of the current tool (and of its selected elements)."""
+        tool = self.view.tool
+        if tool not in self._styles:
+            return
+        x, y = math.floor(pos.x()), math.floor(pos.y())
+        color = QColor()
+        if self.base_rect().contains(x, y):
+            selected = self.scene.selectedItems()
+            self.scene.clearSelection()         # no selection frames in the sample
+            px = QImage(1, 1, QImage.Format_ARGB32)
+            px.fill(Qt.transparent)
+            p = QPainter(px)
+            self.scene.render(p, QRectF(0, 0, 1, 1), QRectF(x, y, 1, 1))
+            p.end()
+            for it in selected:
+                it.setSelected(True)
+            color = px.pixelColor(0, 0)
+        if not color.isValid() or color.alpha() == 0:
+            self.statusBar().showMessage("No colour there to pick", 2000)
+            return
+        color.setAlpha(255)
+        self._style_changed(tool, color, self._styles[tool][1])
+        name = TOOL_INFO[tool][1].split(" (")[0]
+        self.statusBar().showMessage(f"Picked {color.name().upper()} for {name}", 2500)
+
     def _style_changed(self, tool: str, color: QColor, size: int) -> None:
         self._styles[tool] = (QColor(color), size)
         self.settings.set_tool_style(tool, color.name(), size)
         self._refresh_tool_icon(tool)
         self.swatch.update()
+        if tool == self.view.tool:
+            self.view.refresh_cursor()        # the brush circle shows the new size
         targets = [it for it in self.scene.selectedItems()
                    if getattr(it, "is_annotation", False) and it.kind == tool]
         if targets:
@@ -805,6 +980,21 @@ class EditorWindow(QMainWindow):
                 it.set_style(color, size)
             self.push(StateCommand(targets, old, [it.get_state() for it in targets], "Style"))
 
+    def _outline_changed(self, tool: str, outline: QColor | None) -> None:
+        if outline is None:
+            self._outlines.pop(tool, None)
+        else:
+            self._outlines[tool] = QColor(outline)
+        self.settings.set_tool_outline(tool, outline.name(QColor.HexArgb) if outline else "")
+        self.swatch.update()
+        targets = [it for it in self.scene.selectedItems()
+                   if getattr(it, "is_annotation", False) and it.kind == tool]
+        if targets:
+            old = [it.get_state() for it in targets]
+            for it in targets:
+                it.set_outline(outline)
+            self.push(StateCommand(targets, old, [it.get_state() for it in targets], "Outline"))
+
     def _refresh_tool_icon(self, name: str) -> None:
         underline = self._styles[name][0] if name in self._styles and name != "blur" else None
         self.tool_buttons[name].setIcon(icons.icon(name, underline=underline))
@@ -812,6 +1002,9 @@ class EditorWindow(QMainWindow):
     # ----------------------------------------------------------- canvas API
     def tool_style(self, tool: str) -> tuple[QColor, int]:
         return self._styles[tool]
+
+    def tool_outline(self, tool: str) -> QColor | None:
+        return self._outlines.get(tool)
 
     def next_z(self, tool: str) -> float:
         self._z += 1
@@ -822,7 +1015,39 @@ class EditorWindow(QMainWindow):
         return max(nums, default=0) + 1
 
     def push(self, cmd) -> None:
+        grow = self._grow_rect(cmd)
+        if grow is None:
+            self.undo.push(cmd)
+            return
+        # an element reaches past the edge: grow the canvas (transparent) so it stays fully
+        # visible, in the same undo step, and keep the view where it was
+        anchor = self.view.mapToScene(self.view.viewport().rect().center())
+        img = self.scene.base_image
+        offset = QPointF(grow.topLeft())
+        self.undo.beginMacro(cmd.text())
         self.undo.push(cmd)
+        self.undo.push(CropCommand(self, img, _canvas(img, grow), offset, "Grow canvas"))
+        self.undo.endMacro()
+        self.view.centerOn(anchor - offset)
+
+    def _grow_rect(self, cmd) -> QRect | None:
+        """The canvas needed to show what this command adds, moves or changes; None if the
+        current one is big enough. A manual crop is left alone until those elements change."""
+        if self.mode != "image" or self.view.tool == "crop":
+            return None
+        if isinstance(cmd, MoveCommand):
+            moved = zip(cmd.items, cmd.new)
+        elif isinstance(cmd, (AddCommand, StateCommand)):
+            moved = ((it, it.pos()) for it in cmd.items)
+        else:
+            return None
+        base = self.base_rect()
+        need = QRectF(base)
+        for it, pos in moved:
+            if it.kind != "blur":     # pixelating empty canvas shows nothing
+                need = need.united(it.paint_rect().translated(pos - it.pos()))
+        rect = need.toAlignedRect()
+        return None if rect == base else rect
 
     def base_rect(self):
         return self.scene.base_image.rect()
@@ -847,6 +1072,8 @@ class EditorWindow(QMainWindow):
     def register_new_text(self, item, already_added: bool = False) -> None:
         item.on_edit_finished = self._text_edit_finished
         item._pending_add = not already_added
+        if not already_added:
+            self._kept_items.append(item)    # nothing else holds it until typing ends
 
     def _text_edit_finished(self, item, before: dict | None) -> None:
         if item.scene() is None:
@@ -889,16 +1116,7 @@ class EditorWindow(QMainWindow):
         if r is not None:
             rect = r.toAlignedRect()
             if rect.width() >= 2 and rect.height() >= 2 and rect != img.rect():
-                if img.rect().contains(rect):
-                    new = img.copy(rect)
-                else:
-                    # the frame reaches past the screenshot: enlarge the canvas
-                    new = QImage(rect.size(), QImage.Format_RGB32)
-                    new.fill(EXPAND_FILL)
-                    p = QPainter(new)
-                    p.drawImage(-rect.x(), -rect.y(), img)
-                    p.end()
-                self.push(CropCommand(self, img, new, QPointF(rect.topLeft())))
+                self.push(CropCommand(self, img, _canvas(img, rect), QPointF(rect.topLeft())))
         self._leave_crop()
 
     def cancel_crop(self) -> None:
@@ -934,7 +1152,14 @@ class EditorWindow(QMainWindow):
         p.end()
         for it in selected:
             it.setSelected(True)
-        return out.convertToFormat(QImage.Format_RGB32)
+        if not base.hasAlphaChannel():
+            return out.convertToFormat(QImage.Format_RGB32)
+        # keep the transparency of an enlarged canvas or a transparent PNG. Fully transparent
+        # pixels are stored as transparent white: the PNG looks the same, but apps that paste
+        # the clipboard's plain bitmap (it has no transparency) show white there, not black
+        px = np.frombuffer(out.bits(), np.uint32).reshape(out.height(), out.bytesPerLine() // 4)
+        px[(px >> 24) == 0] = 0x00FFFFFF
+        return out
 
     def _copy_shortcut(self) -> None:
         focus = self.scene.focusItem()

@@ -5,9 +5,9 @@ from pathlib import Path
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
                                QFormLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit,
-                               QPushButton, QWidget)
+                               QMessageBox, QPushButton, QWidget)
 
-from . import media, theme
+from . import ffmpeg_setup, media, theme
 
 
 def _row(*widgets) -> QWidget:
@@ -49,6 +49,12 @@ class SettingsDialog(QDialog):
             e.setMaximumSequenceLength(1)
             e.setClearButtonEnabled(True)
         form.addRow("Capture hotkey", self.hk_capture)
+        self.delay = QComboBox()
+        for n in range(6):
+            self.delay.addItem("No delay" if n == 0 else f"{n} seconds", n)
+        self.delay.setCurrentIndex(settings.capture_delay)
+        self.delay.setToolTip("Wait before a screenshot, e.g. to open a menu first")
+        form.addRow("Screenshot delay", self.delay)
         form.addRow("Scrolling capture hotkey", self.hk_scroll)
         form.addRow("Record video hotkey", self.hk_video)
         hint = QLabel("Press the video hotkey again to stop a recording. To use Print Screen on "
@@ -72,6 +78,21 @@ class SettingsDialog(QDialog):
         for cb in (self.clip, self.editor, self.autosave, self.autoscroll, self.startup):
             form.addRow("", cb)
 
+        # --- pen tablet (Windows reads tablets either through Windows Ink or the driver)
+        self.tablet = None
+        if media.IS_WIN:
+            self.tablet = QComboBox()
+            self.tablet.addItem("Windows Ink (default)", "ink")
+            self.tablet.addItem("Wintab – for Wacom with Windows Ink turned off", "wintab")
+            self.tablet.setCurrentIndex(max(0, self.tablet.findData(settings.tablet_input)))
+            form.addRow("Pen tablet", self.tablet)
+            note = QLabel("Choose Wintab if pen pressure is missing because Windows Ink is "
+                          "turned off in the tablet driver. Applies when ScreenSnap starts.")
+            note.setWordWrap(True)
+            note.setMinimumWidth(380)
+            note.setStyleSheet("color:gray;")
+            form.addRow("", note)
+
         # --- video
         self.ffmpeg = QLineEdit(settings.ffmpeg_path)
         self.ffmpeg.setPlaceholderText("Found automatically")
@@ -81,7 +102,11 @@ class SettingsDialog(QDialog):
         self.ffmpeg_status = QLabel()
         self.ffmpeg_status.setWordWrap(True)
         self.ffmpeg_status.setStyleSheet("color:gray;")
-        form.addRow("", self.ffmpeg_status)
+        self.get_ffmpeg = QPushButton("Download ffmpeg…")
+        self.get_ffmpeg.setToolTip(f"Downloads ffmpeg from gyan.dev ({ffmpeg_setup.SIZE_HINT}) "
+                                   "into ScreenSnap's own folder")
+        self.get_ffmpeg.clicked.connect(self._download_ffmpeg)
+        form.addRow("", _row(self.ffmpeg_status, self.get_ffmpeg))
         self.mic = QComboBox()
         form.addRow("Microphone", self.mic)
         self.ffmpeg.editingFinished.connect(self._refresh_video)
@@ -104,16 +129,26 @@ class SettingsDialog(QDialog):
             self.ffmpeg.setText(f)
             self._refresh_video()
 
+    def _download_ffmpeg(self) -> None:
+        ffmpeg_setup.install(self)
+        self._refresh_video()
+
     def _refresh_video(self) -> None:
         exe = media.find_ffmpeg(self.ffmpeg.text().strip())
         self.ffmpeg_status.setToolTip(exe or "")
-        if exe:
+        if exe and exe == media.managed_ffmpeg():
+            self.ffmpeg_status.setText("Downloaded by ScreenSnap – video recording and export "
+                                       "are ready")
+        elif exe:
             self.ffmpeg_status.setText("Found – video recording and export are ready "
                                        "(hover to see where)")
+        elif media.IS_WIN:
+            self.ffmpeg_status.setText("Not installed yet. ScreenSnap offers to download it "
+                                       "the first time you record or export a video.")
         else:
             self.ffmpeg_status.setText("ffmpeg not found – video recording is off. "
-                                       + ("Install it with: winget install Gyan.FFmpeg"
-                                          if media.IS_WIN else "Install the ffmpeg package."))
+                                       "Install the ffmpeg package.")
+        self.get_ffmpeg.setVisible(exe is None and media.IS_WIN)
         current = self.mic.currentData() if self.mic.count() else self.settings.mic_device
         self.mic.clear()
         mics = media.list_microphones(exe)
@@ -130,6 +165,7 @@ class SettingsDialog(QDialog):
         s.save_dir = Path(self.folder.text().strip() or str(s.save_dir))
         s.filename_pattern = self.pattern.text().strip() or "Snap_%Y-%m-%d_%H-%M-%S"
         s.hotkey_capture = self.hk_capture.keySequence().toString()
+        s.capture_delay = self.delay.currentData()
         s.hotkey_scroll = self.hk_scroll.keySequence().toString()
         s.hotkey_video = self.hk_video.keySequence().toString()
         s.copy_to_clipboard = self.clip.isChecked()
@@ -140,4 +176,9 @@ class SettingsDialog(QDialog):
         s.mic_device = self.mic.currentData() or ""
         if self.startup.isChecked() != s.start_with_os:
             s.start_with_os = self.startup.isChecked()
+        if self.tablet is not None and self.tablet.currentData() != s.tablet_input:
+            s.tablet_input = self.tablet.currentData()
+            QMessageBox.information(
+                self, "ScreenSnap", "The new pen tablet setting is used the next time "
+                "ScreenSnap starts. Quit it from its tray icon and start it again.")
         super().accept()

@@ -18,8 +18,11 @@ Starting ScreenSnap opens the editor with your newest capture. It keeps running 
 tray when you close the editor, so the hotkeys keep working. Left-click the tray icon to
 capture; middle- or double-click it to open the editor again.
 
-Video recording and export need **ffmpeg**. On Windows install it once with
-`winget install Gyan.FFmpeg`; ScreenSnap finds it automatically (or set its path in Settings).
+Video recording and export use **ffmpeg**. If it isn't installed, ScreenSnap offers to download
+it the first time you record or export a video (about 115 MB from gyan.dev, the Windows builds
+linked from ffmpeg.org). It checks the download's SHA-256 and keeps ffmpeg in its own folder,
+`%LOCALAPPDATA%\ScreenSnap\ScreenSnap\ffmpeg`. An ffmpeg you installed yourself (for example
+with `winget install Gyan.FFmpeg`) is used instead, and Settings can point to a specific one.
 
 ## Capturing
 
@@ -56,19 +59,25 @@ you can move, restyle or delete.
 | Tool | Key | Notes |
 |---|---|---|
 | Select | V | Move, resize (drag the handles), delete with `Del`, nudge with the arrow keys |
-| Ballpoint pen | P | Smoothed freehand ink. With a pen or tablet, pressure sets the line width, like Windows Ink. The pen's eraser end erases. |
+| Ballpoint pen | B | Smoothed freehand ink. With a pen or tablet, pressure sets the line width, like Windows Ink. The pen's eraser end erases. The cursor is a circle the size of the brush. |
 | Highlighter | H | Translucent; always drawn under the ink |
 | Eraser | E | Removes whole strokes or shapes, like the Snipping Tool |
 | Arrow / Line | A / L | `Shift` snaps to 45° |
 | Rectangle / Ellipse | R / O | `Shift` gives a square or circle |
 | Text | T | Click and type; double-click existing text to edit it |
-| Callout | K | Drag out a speech bubble, then drag its tail handle |
 | Step | N | Numbered circles that count up automatically |
-| Pixelate | B | Hides sensitive areas |
-| Crop | C | Drag the edges inward to crop, or **outward to enlarge the canvas** (the new area is white). `Enter` applies, `Esc` cancels |
+| Pixelate | P | Hides sensitive areas |
+| Crop | C | Drag the edges inward to crop, or **outward to enlarge the canvas** (the new area is transparent). `Enter` applies, `Esc` cancels |
 
 Other controls:
 
+- **Brush size and colour:** `,` and `.` make the current tool thinner or thicker. Hold `Alt` and
+  click to pick a colour from the capture. Each tool's style popup also has an **Outline** row
+  that draws a second colour around strokes, shapes and text, so they stand out on any
+  background. Every tool remembers its settings, and the editor starts with the tool you used
+  last.
+- **The canvas grows:** an element that reaches past the edge makes the canvas larger
+  (transparent) so it stays visible. A manual crop is kept until you change the cut element.
 - **Editing:** `Ctrl+Z` / `Ctrl+Y` undo and redo. `Ctrl+C` copies the image with all its
   annotations, and `Ctrl+S` saves it.
 - **Combining images:** drag a capture from the tray (or an image file from Explorer) onto the
@@ -100,6 +109,7 @@ editable. If another program changes the PNG, it opens as a flat image.
 ## Linux
 
 - **X11:** fully supported, including recording (`ffmpeg` with x11grab; sound via PulseAudio).
+  Install your distribution's `ffmpeg` package; the automatic download is Windows-only.
 - **Wayland:** grabbing falls back to `grim`, `gnome-screenshot` or `spectacle`. Window detection
   is Windows-only, and recording needs an X11 session.
 - **Global hotkeys:** Linux has no global hotkey API, so bind desktop shortcuts to

@@ -2,7 +2,8 @@
 
 Every annotation implements the same small protocol so the canvas, undo stack
 and style popup can treat them uniformly:
-    kind, get_state(), set_state(), handles(), move_handle(), set_style()
+    kind, get_state(), set_state(), handles(), move_handle(), set_style(), set_outline(),
+    paint_rect()
 """
 from __future__ import annotations
 
@@ -10,11 +11,14 @@ import math
 
 from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
 from PySide6.QtGui import (QBrush, QColor, QFont, QImage, QPainter, QPainterPath,
-                           QPainterPathStroker, QPen, QPolygonF, QTextOption)
+                           QPainterPathStroker, QPen, QPolygonF, QTextCharFormat, QTextCursor,
+                           QTextOption, QTransform)
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsPathItem, QGraphicsTextItem
 
 FONT_FAMILY = "Segoe UI"
 HIGHLIGHTER_ALPHA = 110
+# kinds that can get a second colour around them, so they stand out on any background
+OUTLINE_KINDS = {"pen", "arrow", "line", "rect", "ellipse", "text", "callout", "step"}
 
 
 def contrast_text(color: QColor) -> QColor:
@@ -37,6 +41,7 @@ class Annotation:
     def _init_annotation(self, color: QColor, size: int) -> None:
         self.color = QColor(color)
         self.size = size
+        self.outline: QColor | None = None
         self.setFlags(QGraphicsItem.ItemIsSelectable | QGraphicsItem.ItemIsMovable)
 
     # protocol defaults
@@ -52,13 +57,28 @@ class Annotation:
         self.size = size
         self.update()
 
+    def set_outline(self, color: QColor | None) -> None:
+        self.prepareGeometryChange()
+        self.outline = QColor(color) if color is not None and self.kind in OUTLINE_KINDS else None
+        self.update()
+
+    def outline_width(self) -> float:
+        """How far the outline reaches past the stroke, on each side."""
+        return max(2.0, self.size * 0.35) if self.outline is not None else 0.0
+
+    def paint_rect(self) -> QRectF:
+        """What the item draws, in scene coordinates. The canvas grows to fit it."""
+        return self.mapRectToScene(self.boundingRect())
+
     def base_state(self) -> dict:
         return {"pos": _pt(self.pos()), "color": self.color.name(QColor.HexArgb),
-                "size": self.size, "z": self.zValue()}
+                "size": self.size, "z": self.zValue(),
+                "outline": self.outline.name(QColor.HexArgb) if self.outline is not None else None}
 
     def apply_base_state(self, st: dict) -> None:
         self.setPos(QPointF(*st["pos"]))
         self.setZValue(st["z"])
+        Annotation.set_outline(self, QColor(st["outline"]) if st.get("outline") else None)
         Annotation.set_style(self, QColor(st["color"]), st["size"])
 
 
@@ -114,7 +134,13 @@ class StrokeItem(QGraphicsPathItem, Annotation):
 
     Pen strokes drawn with a stylus also record pressure and are filled as a
     variable-width outline, like Windows Ink. Mouse strokes keep a constant width.
+
+    Ink is many small shapes and slow to fill, and the canvas repaints every stroke for each
+    new point of the one being drawn. So a finished stroke keeps a picture of itself for the
+    canvas, lined up with the screen's pixels, and only redraws it when it or the zoom
+    changes. The stroke being drawn ("live") and exports always fill the ink itself.
     """
+    CACHE_MAX_PIXELS = 2048 * 2048     # bigger (far zoomed in): draw directly, save memory
 
     def __init__(self, color: QColor, size: int, highlighter: bool = False,
                  pressure: bool = False) -> None:
@@ -124,11 +150,32 @@ class StrokeItem(QGraphicsPathItem, Annotation):
         self.points: list[QPointF] = []
         self.pressures: list[float] | None = [] if pressure and not highlighter else None
         self._ink = QPainterPath()     # finished segments of a pressure stroke
+        self._ink_wide = QPainterPath()   # the same, widened for the outline
+        self._outline_path: QPainterPath | None = None
         self._done = 0                 # how many smoothed segments are in _ink
+        self.live = False              # being drawn right now
+        self._version = 0              # bumped on every change to how the stroke looks
+        self._cache: QImage | None = None
+        self._cache_key = None
         self._init_annotation(color, size)
         self._apply_pen()
 
+    def set_live(self, live: bool) -> None:
+        self.live = live
+        self._cache = None
+        self.update()
+
+    def itemChange(self, change, value):
+        if change == QGraphicsItem.ItemSceneHasChanged and value is None:
+            self._cache = None         # erased or undone: free the picture
+        return super().itemChange(change, value)
+
+    def set_outline(self, color: QColor | None) -> None:
+        super().set_outline(color)
+        self._rebuild()                # a pressure stroke's outline is built with the ink
+
     def _apply_pen(self) -> None:
+        self._version += 1
         c = QColor(self.color)
         if self.highlighter:
             c.setAlpha(HIGHLIGHTER_ALPHA)
@@ -163,6 +210,7 @@ class StrokeItem(QGraphicsPathItem, Annotation):
         return self.size * min(2.0, 0.25 + 1.5 * self.pressures[i])
 
     def _rebuild(self, incremental: bool = False) -> None:
+        self._version += 1
         pts = self.points
         if self.pressures is not None:
             self._rebuild_pressure(incremental)
@@ -185,9 +233,19 @@ class StrokeItem(QGraphicsPathItem, Annotation):
 
     def _rebuild_pressure(self, incremental: bool) -> None:
         pts, n, w = self.points, len(self.points), self._width
+        # the outline is the same ink, wider, filled underneath: much cheaper than
+        # stroking the many discs and quads the ink is made of
+        grow = 2 * self.outline_width()
+
+        def stamp(ink: QPainterPath, wide: QPainterPath, a, c, b, wa, wb) -> None:
+            _stamp(ink, self._sample_quad(a, c, b, wa, wb))
+            if grow:     # wider ink needs fewer samples
+                _stamp(wide, self._sample_quad(a, c, b, wa + grow, wb + grow))
+
         if not incremental:
-            self._ink = QPainterPath()
+            self._ink, self._ink_wide = QPainterPath(), QPainterPath()
             self._ink.setFillRule(Qt.WindingFill)
+            self._ink_wide.setFillRule(Qt.WindingFill)
             self._done = 0
         # same curve as mouse strokes: quads through midpoints. Segment i is final
         # once point i + 1 exists, so only the open tail is recomputed per point.
@@ -196,16 +254,18 @@ class StrokeItem(QGraphicsPathItem, Annotation):
             a, wa = (pts[0], w(0)) if i == 1 else ((pts[i - 1] + pts[i]) / 2,
                                                    (w(i - 1) + w(i)) / 2)
             b, wb = (pts[i] + pts[i + 1]) / 2, (w(i) + w(i + 1)) / 2
-            _stamp(self._ink, self._sample_quad(a, pts[i], b, wa, wb))
+            stamp(self._ink, self._ink_wide, a, pts[i], b, wa, wb)
             self._done += 1
-        path = QPainterPath(self._ink)
+        path, wide = QPainterPath(self._ink), QPainterPath(self._ink_wide)
         path.setFillRule(Qt.WindingFill)
+        wide.setFillRule(Qt.WindingFill)
         if n == 1:
-            _stamp(path, [(pts[0], w(0))])
+            stamp(path, wide, pts[0], pts[0], pts[0], w(0), w(0))
         elif n >= 2:
             a, wa = (pts[0], w(0)) if n == 2 else ((pts[-2] + pts[-1]) / 2,
                                                    (w(n - 2) + w(n - 1)) / 2)
-            _stamp(path, self._sample_quad(a, (a + pts[-1]) / 2, pts[-1], wa, w(n - 1)))
+            stamp(path, wide, a, (a + pts[-1]) / 2, pts[-1], wa, w(n - 1))
+        self._outline_path = wide if grow else None
         self.setPath(path)
 
     @staticmethod
@@ -219,10 +279,60 @@ class StrokeItem(QGraphicsPathItem, Annotation):
             out.append((a * (u * u) + c * (2 * u * t) + b * (t * t), wa + (wb - wa) * t))
         return out
 
+    def boundingRect(self) -> QRectF:
+        ow = self.outline_width()
+        return super().boundingRect().adjusted(-ow, -ow, ow, ow)
+
+    def paint_rect(self) -> QRectF:
+        m = self.outline_width() + (0 if self.pressures is not None else self.size / 2) + 0.5
+        return self.mapRectToScene(self.path().boundingRect().adjusted(-m, -m, m, m))
+
     def paint(self, painter: QPainter, option, widget=None) -> None:
+        dt = painter.deviceTransform()      # item -> screen pixels, display scaling included
+        if widget is None or self.live or dt.isRotating():
+            self._paint_ink(painter)        # export, or the stroke being drawn
+            return
+        dev = dt.mapRect(self.boundingRect())
+        if dev.isEmpty() or dev.width() * dev.height() > self.CACHE_MAX_PIXELS:
+            self._paint_ink(painter)
+            return
+        ox, oy = math.floor(dev.left()), math.floor(dev.top())
+        to_cache = dt * QTransform.fromTranslate(-ox, -oy)
+        key = (self._version, self.isSelected(), round(to_cache.m11(), 6),
+               round(to_cache.m22(), 6), round(to_cache.dx(), 3), round(to_cache.dy(), 3))
+        if self._cache is None or key != self._cache_key:
+            img = QImage(math.ceil(dev.right()) - ox + 1, math.ceil(dev.bottom()) - oy + 1,
+                         QImage.Format_ARGB32_Premultiplied)
+            img.fill(Qt.transparent)
+            p = QPainter(img)
+            p.setTransform(to_cache)
+            self._paint_ink(p)
+            p.end()
+            self._cache, self._cache_key = img, key
+        # put the picture 1:1 onto the screen pixels it was drawn for
+        scaling = painter.worldTransform().inverted()[0] * dt
+        painter.save()
+        painter.setWorldTransform(scaling.inverted()[0])
+        painter.drawImage(QPointF(ox, oy), self._cache)
+        painter.restore()
+
+    def _paint_ink(self, painter: QPainter) -> None:
         painter.setRenderHint(QPainter.Antialiasing)
+        filled = self.pressures is not None
+        if self.outline is not None:
+            # the same stroke, wider, in the outline colour underneath
+            if filled:
+                if self._outline_path is not None:
+                    painter.setPen(Qt.NoPen)
+                    painter.setBrush(self.outline)
+                    painter.drawPath(self._outline_path)
+            else:
+                painter.setPen(QPen(self.outline, self.size + 2 * self.outline_width(),
+                                    Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                painter.setBrush(Qt.NoBrush)
+                painter.drawPath(self.path())
         painter.setPen(self.pen())
-        painter.setBrush(self.brush() if self.pressures is not None else Qt.NoBrush)
+        painter.setBrush(self.brush() if filled else Qt.NoBrush)
         painter.drawPath(self.path())
         if self.isSelected():
             painter.setPen(QPen(QColor(0, 120, 212), 0, Qt.DashLine))
@@ -258,8 +368,16 @@ class LineItem(QGraphicsItem, Annotation):
         return max(12.0, self.size * 3.8)
 
     def boundingRect(self) -> QRectF:
-        m = self._head() + self.size
+        m = self._head() + self.size + self.outline_width()
         return QRectF(self.p1, self.p2).normalized().adjusted(-m, -m, m, m)
+
+    def paint_rect(self) -> QRectF:
+        _line, poly = self._geometry()
+        r = QRectF(self.p1, self.p2).normalized()
+        if poly is not None:
+            r = r.united(poly.boundingRect())
+        m = self.size / 2 + self.outline_width() + 1
+        return self.mapRectToScene(r.adjusted(-m, -m, m, m))
 
     def _geometry(self):
         line = QLineF(self.p1, self.p2)
@@ -290,12 +408,15 @@ class LineItem(QGraphicsItem, Annotation):
     def paint(self, painter: QPainter, option, widget=None) -> None:
         painter.setRenderHint(QPainter.Antialiasing)
         line, poly = self._geometry()
-        painter.setPen(QPen(self.color, self.size, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        painter.drawLine(line)
-        if poly is not None:
-            painter.setPen(QPen(self.color, 1, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            painter.setBrush(self.color)
-            painter.drawPolygon(poly)
+        ow = self.outline_width()
+        layers = [(self.outline, 2 * ow)] if self.outline is not None else []
+        for color, extra in layers + [(self.color, 0)]:
+            painter.setPen(QPen(color, self.size + extra, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            painter.drawLine(line)
+            if poly is not None:
+                painter.setPen(QPen(color, 1 + extra, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                painter.setBrush(color)
+                painter.drawPolygon(poly)
 
     def set_end(self, p: QPointF, constrain: bool = False) -> None:
         self.prepareGeometryChange()
@@ -348,8 +469,12 @@ class BoxItem(QGraphicsItem, Annotation):
         self._init_annotation(color, size)
 
     def boundingRect(self) -> QRectF:
-        m = self.size / 2 + 2
+        m = self.size / 2 + 2 + self.outline_width()
         return self.rect.normalized().adjusted(-m, -m, m, m)
+
+    def paint_rect(self) -> QRectF:
+        m = self.size / 2 + self.outline_width() + 0.5
+        return self.mapRectToScene(self.rect.normalized().adjusted(-m, -m, m, m))
 
     def set_end(self, p: QPointF, constrain: bool = False) -> None:
         self.prepareGeometryChange()
@@ -394,8 +519,12 @@ class RectItem(BoxItem):
 
     def paint(self, painter: QPainter, option, widget=None) -> None:
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(QPen(self.color, self.size, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin))
         painter.setBrush(Qt.NoBrush)
+        if self.outline is not None:
+            painter.setPen(QPen(self.outline, self.size + 2 * self.outline_width(), Qt.SolidLine,
+                                Qt.SquareCap, Qt.MiterJoin))
+            painter.drawRect(self.rect)
+        painter.setPen(QPen(self.color, self.size, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin))
         painter.drawRect(self.rect)
 
 
@@ -409,8 +538,11 @@ class EllipseItem(BoxItem):
 
     def paint(self, painter: QPainter, option, widget=None) -> None:
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(QPen(self.color, self.size))
         painter.setBrush(Qt.NoBrush)
+        if self.outline is not None:
+            painter.setPen(QPen(self.outline, self.size + 2 * self.outline_width()))
+            painter.drawEllipse(self.rect)
+        painter.setPen(QPen(self.color, self.size))
         painter.drawEllipse(self.rect)
 
 
@@ -464,8 +596,11 @@ class StepItem(QGraphicsItem, Annotation):
         self.number = number
         self._init_annotation(color, size)
 
+    def outline_width(self) -> float:
+        return max(2.0, self.size * 0.09) if self.outline is not None else 0.0
+
     def boundingRect(self) -> QRectF:
-        r = self.size / 2 + 2
+        r = self.size / 2 + 2 + self.outline_width()
         return QRectF(-r, -r, 2 * r, 2 * r)
 
     def shape(self) -> QPainterPath:
@@ -477,7 +612,14 @@ class StepItem(QGraphicsItem, Annotation):
     def paint(self, painter: QPainter, option, widget=None) -> None:
         painter.setRenderHint(QPainter.Antialiasing)
         r = self.size / 2
-        painter.setPen(QPen(QColor(255, 255, 255, 230), max(1.5, self.size / 16)))
+        if self.outline is not None:
+            # a solid ring in the outline colour instead of the thin white one
+            ro = r + self.outline_width()
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(self.outline)
+            painter.drawEllipse(QRectF(-ro, -ro, 2 * ro, 2 * ro))
+        else:
+            painter.setPen(QPen(QColor(255, 255, 255, 230), max(1.5, self.size / 16)))
         painter.setBrush(self.color)
         painter.drawEllipse(QRectF(-r, -r, 2 * r, 2 * r))
         font = QFont(FONT_FAMILY)
@@ -508,6 +650,8 @@ class TextItem(QGraphicsTextItem, Annotation):
         self._init_annotation(color, size)
         self.on_edit_finished = None       # callback(item, state_before_edit)
         self._state_before: dict | None = None
+        self._outline_copy = None
+        self._outline_key = None
         self._apply()
 
     def _apply(self) -> None:
@@ -553,9 +697,40 @@ class TextItem(QGraphicsTextItem, Annotation):
             return
         super().keyPressEvent(event)
 
+    def outline_width(self) -> float:
+        return max(1.5, self.size * 0.08) if self.outline is not None else 0.0
+
+    def boundingRect(self) -> QRectF:
+        ow = self.outline_width()
+        return super().boundingRect().adjusted(-ow, -ow, ow, ow)
+
+    def _outline_doc(self):
+        """A copy of the text, thickened by the outline pen; drawn underneath the real text.
+        Rebuilt only when the text or its style changes."""
+        doc = self.document()
+        key = (doc.revision(), self.size, self.outline.rgba(), doc.textWidth())
+        if key != self._outline_key:
+            if self._outline_copy is not None:
+                self._outline_copy.deleteLater()
+            copy = doc.clone(doc)
+            cursor = QTextCursor(copy)
+            cursor.select(QTextCursor.Document)
+            fmt = QTextCharFormat()
+            fmt.setForeground(self.outline)
+            fmt.setTextOutline(QPen(self.outline, 2 * self.outline_width(), Qt.SolidLine,
+                                    Qt.RoundCap, Qt.RoundJoin))
+            cursor.mergeCharFormat(fmt)
+            self._outline_copy, self._outline_key = copy, key
+        return self._outline_copy
+
     def paint(self, painter: QPainter, option, widget=None) -> None:
         from PySide6.QtWidgets import QStyle
         option.state &= ~(QStyle.State_Selected | QStyle.State_HasFocus)
+        if self.outline is not None and self.toPlainText():
+            painter.save()
+            painter.setRenderHint(QPainter.Antialiasing)
+            self._outline_doc().drawContents(painter)
+            painter.restore()
         super().paint(painter, option, widget)
         if self.isSelected() or self.is_editing():
             painter.setPen(QPen(QColor(0, 120, 212), 0, Qt.DashLine))
@@ -574,6 +749,7 @@ class TextItem(QGraphicsTextItem, Annotation):
 
 
 # -------------------------------------------------------------------- callout
+# No longer a tool in the tool bar; kept so captures that have callouts still open and edit.
 class _CalloutText(QGraphicsTextItem):
     def focusOutEvent(self, event) -> None:
         super().focusOutEvent(event)
@@ -624,17 +800,27 @@ class CalloutItem(QGraphicsItem, Annotation):
             path = path.united(tri)
         return path
 
+    def outline_width(self) -> float:
+        return max(2.0, self.size * 0.12) if self.outline is not None else 0.0
+
     def boundingRect(self) -> QRectF:
-        return self.rect.united(QRectF(self.tail, self.tail)).adjusted(-3, -3, 3, 3)
+        m = 3 + self.outline_width()
+        return self.rect.united(QRectF(self.tail, self.tail)).adjusted(-m, -m, m, m)
 
     def shape(self) -> QPainterPath:
         return self._bubble()
 
     def paint(self, painter: QPainter, option, widget=None) -> None:
         painter.setRenderHint(QPainter.Antialiasing)
+        bubble = self._bubble()
+        if self.outline is not None:
+            painter.setPen(QPen(self.outline, 2 * self.outline_width(), Qt.SolidLine,
+                                Qt.RoundCap, Qt.RoundJoin))
+            painter.setBrush(self.outline)
+            painter.drawPath(bubble)
         painter.setPen(QPen(self.color.darker(130), 1.5))
         painter.setBrush(self.color)
-        painter.drawPath(self._bubble())
+        painter.drawPath(bubble)
 
     def _layout_text(self) -> None:
         self.text.setPos(self.rect.left() + self.PAD, self.rect.top() + self.PAD)
@@ -742,6 +928,9 @@ class ImageItem(BoxItem):
 
     def boundingRect(self) -> QRectF:
         return self.rect.normalized().adjusted(-1, -1, 1, 1)
+
+    def paint_rect(self) -> QRectF:
+        return self.mapRectToScene(self.rect.normalized())
 
     def shape(self) -> QPainterPath:
         path = QPainterPath()
