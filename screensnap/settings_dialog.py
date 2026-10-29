@@ -45,10 +45,13 @@ class SettingsDialog(QDialog):
         self.hk_capture = QKeySequenceEdit(QKeySequence(settings.hotkey_capture))
         self.hk_scroll = QKeySequenceEdit(QKeySequence(settings.hotkey_scroll))
         self.hk_video = QKeySequenceEdit(QKeySequence(settings.hotkey_video))
-        for e in (self.hk_capture, self.hk_scroll, self.hk_video):
+        self.hk_previous = QKeySequenceEdit(QKeySequence(settings.hotkey_previous))
+        for e in (self.hk_capture, self.hk_scroll, self.hk_video, self.hk_previous):
             e.setMaximumSequenceLength(1)
             e.setClearButtonEnabled(True)
         form.addRow("Capture hotkey", self.hk_capture)
+        self.hk_previous.setToolTip("Captures exactly the same area as the last screenshot")
+        form.addRow("Previous area hotkey", self.hk_previous)
         self.delay = QComboBox()
         for n in range(6):
             self.delay.addItem("No delay" if n == 0 else f"{n} seconds", n)
@@ -165,6 +168,7 @@ class SettingsDialog(QDialog):
         s.save_dir = Path(self.folder.text().strip() or str(s.save_dir))
         s.filename_pattern = self.pattern.text().strip() or "Snap_%Y-%m-%d_%H-%M-%S"
         s.hotkey_capture = self.hk_capture.keySequence().toString()
+        s.hotkey_previous = self.hk_previous.keySequence().toString()
         s.capture_delay = self.delay.currentData()
         s.hotkey_scroll = self.hk_scroll.keySequence().toString()
         s.hotkey_video = self.hk_video.keySequence().toString()

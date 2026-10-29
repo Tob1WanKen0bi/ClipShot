@@ -406,10 +406,14 @@ class EditorWindow(QMainWindow):
         self.act_capture = self._action(tb, "capture", "Capture",
                                         lambda: self.capture_requested.emit("image"),
                                         with_text=True)
-        # the arrow beside Capture picks a delay, to open a menu before the screenshot
+        # the arrow beside Capture: the same area as last time, and a delay (to open a menu
+        # before the screenshot)
         btn = tb.widgetForAction(self.act_capture)
         btn.setPopupMode(QToolButton.MenuButtonPopup)
         delay_menu = QMenu(btn)
+        self.act_previous = delay_menu.addAction(icons.icon("capture"), "Capture previous area")
+        self.act_previous.triggered.connect(lambda: self.capture_requested.emit("previous"))
+        delay_menu.addSeparator()
         delay_group = QActionGroup(delay_menu)
         self.delay_actions = {}
         for n in range(6):
@@ -593,7 +597,13 @@ class EditorWindow(QMainWindow):
                               (self.act_record, "Record a video of your screen", s.hotkey_video)):
             a.setToolTip(f"{label} ({key})" if key else label)
         self.act_capture.setToolTip(self.act_capture.toolTip()
-                                    + "\nArrow: choose a delay of 1–5 seconds")
+                                    + "\nArrow: the previous area again, or a delay of 1–5 s")
+        key = s.hotkey_previous
+        self.act_previous.setText(f"Capture previous area\t{key}" if key else
+                                  "Capture previous area")
+        self.act_previous.setToolTip("Capture exactly the same area as the last screenshot"
+                                     if s.last_area is not None else
+                                     "No screenshot yet: you pick the area this time")
         self.empty.update_text(s)
 
     def _toggle_tray(self, on: bool) -> None:

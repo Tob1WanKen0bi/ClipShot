@@ -73,6 +73,25 @@ def grab_screen(screen: QScreen, origins: dict | None = None) -> ScreenShot:
                       QRect(geo), screen.name())
 
 
+def to_device(r: QRect, shot: ScreenShot) -> QRect:
+    """A rect in the screen's logical coordinates -> the screenshot's device pixels."""
+    d = shot.dpr
+    x1, y1 = round(r.left() * d), round(r.top() * d)
+    x2, y2 = round((r.right() + 1) * d), round((r.bottom() + 1) * d)
+    return QRect(x1, y1, x2 - x1, y2 - y1).intersected(shot.image.rect())
+
+
+def capture_area(area: QRect) -> QImage | None:
+    """Screenshot of an area in desktop coordinates, pixel for pixel what selecting the same
+    area by hand gives. None if no screen shows it any more."""
+    screen = QGuiApplication.screenAt(area.center())
+    if screen is None:
+        return None
+    shot = grab_screen(screen)
+    dev = to_device(area.translated(-shot.geo.topLeft()), shot)
+    return shot.image.copy(dev) if dev.width() > 1 and dev.height() > 1 else None
+
+
 def _looks_black(img: QImage) -> bool:
     small = img.scaled(16, 16)
     return all(QColor(small.pixel(x, y)).value() < 3 for x in range(16) for y in range(16))
@@ -164,10 +183,7 @@ class CaptureOverlay(QWidget):
 
     # --- geometry helpers ----------------------------------------------
     def to_device(self, r: QRect) -> QRect:
-        d = self.shot.dpr
-        x1, y1 = round(r.left() * d), round(r.top() * d)
-        x2, y2 = round((r.right() + 1) * d), round((r.bottom() + 1) * d)
-        return QRect(x1, y1, x2 - x1, y2 - y1).intersected(self.shot.image.rect())
+        return to_device(r, self.shot)
 
     def hover_rect(self) -> QRect | None:
         if self.candidates:
@@ -346,10 +362,11 @@ class CaptureOverlay(QWidget):
 class CaptureSession(QObject):
     """Shows overlays on all monitors and reports the user's choice.
 
-    mode "image": emits captured(QImage)
+    mode "image": emits area_chosen(QRect in desktop coordinates), then captured(QImage)
     mode "scroll" / "video": emits region_selected(ScreenShot, QRect local logical rect)
     """
     captured = Signal(QImage)
+    area_chosen = Signal(QRect)
     region_selected = Signal(object, QRect)
     cancelled = Signal()
 
@@ -419,4 +436,5 @@ class CaptureSession(QObject):
             return
         img = shot.image.copy(overlay.to_device(rect))
         self._close()
+        self.area_chosen.emit(rect.translated(shot.geo.topLeft()))
         self.captured.emit(img)

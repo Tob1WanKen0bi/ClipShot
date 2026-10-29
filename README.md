@@ -29,6 +29,7 @@ with `winget install Gyan.FFmpeg`) is used instead, and Settings can point to a 
 | Hotkey (default) | What happens |
 |---|---|
 | `Print` | Freezes the screen. **Drag** to select a region, or **click** to capture the highlighted window. Use the **mouse wheel** to switch between the window and smaller UI elements inside it. A magnifier shows pixel coordinates and colours. Press `Esc` or right-click to cancel. |
+| `Ctrl+Shift+Print` | Captures exactly the same area as the last screenshot, without selecting again (the screenshot delay applies). Also in the menu of the arrow beside **Capture** and in the tray menu. Before the first screenshot, you pick the area as usual. |
 | `Ctrl+Print` | Scrolling capture: select the scrollable area (or click a window). ScreenSnap scrolls it automatically and stitches the frames into one tall PNG. Turn off **Auto-scroll** to scroll yourself. Click **Done** to finish. |
 | `Shift+Print` | Record a video: drag an area, click a window, or press `Enter` for the whole screen. Tick **Microphone** to record sound, then click **Record**. Press **Stop** (or the hotkey again) to finish, or **Discard** to throw it away. The frame and the bar are not recorded. |
 

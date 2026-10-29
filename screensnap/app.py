@@ -13,7 +13,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from . import document, ffmpeg_setup, icons, media, platform_win, theme
-from .capture import CaptureSession, Countdown
+from .capture import CaptureSession, Countdown, capture_area
 from .editor import EditorWindow
 from .recorder import RecordSession
 from .scrolling import ScrollCapture
@@ -21,7 +21,7 @@ from .settings import Settings
 from .settings_dialog import SettingsDialog
 
 SERVER_NAME = f"screensnap-{getpass.getuser()}"
-HOTKEY_CAPTURE, HOTKEY_SCROLL, HOTKEY_VIDEO = 1, 2, 3
+HOTKEY_CAPTURE, HOTKEY_SCROLL, HOTKEY_VIDEO, HOTKEY_PREVIOUS = 1, 2, 3, 4
 
 
 class ScreenSnap(QObject):
@@ -56,11 +56,14 @@ class ScreenSnap(QObject):
         menu = QMenu()
         self._act_capture = QAction(icons.icon("capture"), "Capture", self)
         self._act_capture.triggered.connect(lambda: self.start_capture("image"))
+        self._act_previous = QAction(icons.icon("capture"), "Capture previous area", self)
+        self._act_previous.triggered.connect(lambda: self.start_capture("previous"))
         self._act_scroll = QAction(icons.icon("scroll"), "Scrolling capture", self)
         self._act_scroll.triggered.connect(lambda: self.start_capture("scroll"))
         self._act_video = QAction(icons.icon("record"), "Record video", self)
         self._act_video.triggered.connect(lambda: self.start_capture("video"))
         menu.addAction(self._act_capture)
+        menu.addAction(self._act_previous)
         menu.addAction(self._act_scroll)
         menu.addAction(self._act_video)
         menu.addSeparator()
@@ -79,6 +82,7 @@ class ScreenSnap(QObject):
         recording = self._recorder is not None
         capture = f"Capture ({s.capture_delay} s delay)" if s.capture_delay else "Capture"
         for act, label, key in ((self._act_capture, capture, s.hotkey_capture),
+                                (self._act_previous, "Capture previous area", s.hotkey_previous),
                                 (self._act_scroll, "Scrolling capture", s.hotkey_scroll),
                                 (self._act_video, "Stop recording" if recording else "Record video",
                                  s.hotkey_video)):
@@ -102,7 +106,8 @@ class ScreenSnap(QObject):
             return      # Linux: bind a desktop shortcut to `screensnap --capture`
         bindings = {HOTKEY_CAPTURE: self.settings.hotkey_capture,
                     HOTKEY_SCROLL: self.settings.hotkey_scroll,
-                    HOTKEY_VIDEO: self.settings.hotkey_video}
+                    HOTKEY_VIDEO: self.settings.hotkey_video,
+                    HOTKEY_PREVIOUS: self.settings.hotkey_previous}
         self._hotkeys = platform_win.HotkeyThread(bindings, self.hotkey_pressed.emit)
         failed = self._hotkeys.start_and_wait()
         if failed:
@@ -115,7 +120,8 @@ class ScreenSnap(QObject):
                 "ScreenSnap", msg, QSystemTrayIcon.Warning, 12000))
 
     def _on_hotkey(self, hid: int) -> None:
-        self.start_capture({HOTKEY_SCROLL: "scroll", HOTKEY_VIDEO: "video"}.get(hid, "image"))
+        self.start_capture({HOTKEY_SCROLL: "scroll", HOTKEY_VIDEO: "video",
+                            HOTKEY_PREVIOUS: "previous"}.get(hid, "image"))
 
     # ------------------------------------------------------------ IPC
     def _on_ipc(self) -> None:
@@ -132,6 +138,8 @@ class ScreenSnap(QObject):
             self.start_capture("scroll")
         elif cmd == "video":
             self.start_capture("video")
+        elif cmd == "previous":
+            self.start_capture("previous")
         elif cmd.startswith("open:"):
             self.open_file(Path(cmd[5:]))
         elif cmd in ("editor", "library"):
@@ -212,7 +220,7 @@ class ScreenSnap(QObject):
                 self._recorder.stop()      # the video hotkey toggles recording
             return
         if self._countdown is not None:
-            if mode == "image":
+            if mode in ("image", "previous"):
                 self._countdown.skip()     # pressed again during the delay: capture now
             return
         if self._busy():
@@ -236,19 +244,32 @@ class ScreenSnap(QObject):
         return ffmpeg_setup.ensure_ffmpeg(self.settings, ed, "record videos") is not None
 
     def _begin(self, mode: str, delayed: bool = False) -> None:
-        delay = self.settings.capture_delay if mode == "image" else 0
+        delay = self.settings.capture_delay if mode in ("image", "previous") else 0
         if delay and not delayed:
             self._countdown = Countdown(delay)
             self._countdown.finished.connect(lambda: self._after_countdown(mode))
             self._countdown.cancelled.connect(self._on_cancel)
             self._countdown.start()
             return
+        if mode == "previous":
+            area = self.settings.last_area
+            img = capture_area(area) if area is not None else None
+            if img is not None:
+                self._on_captured(img)
+                return
+            mode = "image"     # nothing to repeat yet, or that screen is gone: pick an area
         self._session = CaptureSession(mode, self)
         self._session.captured.connect(self._on_captured)
+        self._session.area_chosen.connect(self._remember_area)
         self._session.region_selected.connect(
             self._on_video_region if mode == "video" else self._on_scroll_region)
         self._session.cancelled.connect(self._on_cancel)
         self._session.start()
+
+    def _remember_area(self, area) -> None:
+        self.settings.last_area = area       # for "Capture previous area"
+        if self.editor is not None:
+            self.editor.update_hotkey_tips()
 
     def _after_countdown(self, mode: str) -> None:
         self._countdown = None
@@ -353,6 +374,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="screensnap")
     g = parser.add_mutually_exclusive_group()
     g.add_argument("--capture", action="store_true", help="start a region/window capture")
+    g.add_argument("--previous", action="store_true",
+                   help="capture the same area as the last screenshot")
     g.add_argument("--scroll", action="store_true", help="start a scrolling capture")
     g.add_argument("--video", action="store_true", help="start or stop a screen recording")
     g.add_argument("--background", action="store_true", help="start minimised to the tray")
@@ -373,8 +396,8 @@ def main(argv: list[str] | None = None) -> int:
     qapp.setQuitOnLastWindowClosed(False)
     qapp.setWindowIcon(icons.app_icon())
 
-    cmd = ("capture" if args.capture else "scroll" if args.scroll else
-           "video" if args.video else
+    cmd = ("capture" if args.capture else "previous" if args.previous else
+           "scroll" if args.scroll else "video" if args.video else
            f"open:{Path(args.file).resolve()}" if args.file else "" if args.background
            else "editor")
     if _send_to_running(cmd or "noop"):

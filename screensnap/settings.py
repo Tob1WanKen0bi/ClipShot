@@ -5,7 +5,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QStandardPaths
+from PySide6.QtCore import QRect, QSettings, QStandardPaths
 
 
 def _default_save_dir() -> Path:
@@ -153,6 +153,27 @@ class Settings:
     @hotkey_scroll.setter
     def hotkey_scroll(self, value: str) -> None:
         self._set("hotkey_scroll", value)
+
+    @property
+    def hotkey_previous(self) -> str:
+        return self._get("hotkey_previous", "Ctrl+Shift+Print")
+
+    @hotkey_previous.setter
+    def hotkey_previous(self, value: str) -> None:
+        self._set("hotkey_previous", value)
+
+    @property
+    def last_area(self) -> QRect | None:
+        """The last screenshot's area in desktop coordinates, for 'Capture previous area'."""
+        try:
+            x, y, w, h = (int(v) for v in self._get("last_area", "").split(","))
+        except ValueError:
+            return None
+        return QRect(x, y, w, h) if w > 1 and h > 1 else None
+
+    @last_area.setter
+    def last_area(self, rect: QRect) -> None:
+        self._set("last_area", f"{rect.x()},{rect.y()},{rect.width()},{rect.height()}")
 
     @property
     def auto_scroll(self) -> bool:
