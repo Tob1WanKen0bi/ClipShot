@@ -1,0 +1,351 @@
+"""Screen grabbing and the full-screen selection overlay (region / window / element)."""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+
+from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import (QColor, QCursor, QFont, QGuiApplication, QImage, QPainter,
+                           QPainterPath, QPen, QPixmap, QScreen)
+from PySide6.QtWidgets import QWidget
+
+from . import platform_win
+
+ACCENT = QColor("#ff7a1a")   # SnagIt-ish orange crosshair / frame
+DIM = QColor(0, 0, 0, 115)
+
+
+@dataclass
+class ScreenShot:
+    screen: QScreen
+    image: QImage        # device pixels
+    pixmap: QPixmap      # same, with devicePixelRatio set
+    dpr: float
+    phys_origin: QPoint  # top-left in physical virtual-desktop pixels
+
+
+def _external_grab() -> QImage | None:
+    """Wayland fallback: Qt cannot read the screen there, so shell out to a tool."""
+    out = os.path.join(tempfile.gettempdir(), "screensnap_grab.png")
+    for cmd in (["grim", out], ["gnome-screenshot", "-f", out],
+                ["spectacle", "-b", "-n", "-f", "-o", out]):
+        if shutil.which(cmd[0]):
+            try:
+                subprocess.run(cmd, check=True, timeout=10)
+                img = QImage(out)
+                if not img.isNull():
+                    return img
+            except (subprocess.SubprocessError, OSError):
+                pass
+    return None
+
+
+def grab_screen(screen: QScreen, origins: dict | None = None) -> ScreenShot:
+    geo = screen.geometry()
+    pm = screen.grabWindow(0)
+    img = pm.toImage()
+    if (img.isNull() or _looks_black(img)) and sys.platform.startswith("linux") \
+            and os.environ.get("WAYLAND_DISPLAY"):
+        full = _external_grab()
+        if full is not None:
+            img = full.copy(geo)
+            pm = QPixmap.fromImage(img)
+    dpr = img.width() / geo.width() if geo.width() else 1.0
+    pm.setDevicePixelRatio(dpr)
+    img.setDevicePixelRatio(1.0)    # captures are handled in raw device pixels everywhere
+    origins = origins if origins is not None else platform_win.monitor_origins()
+    ox, oy = origins.get(screen.name(), (geo.x(), geo.y()))
+    return ScreenShot(screen, img.convertToFormat(QImage.Format_RGB32), pm, dpr, QPoint(ox, oy))
+
+
+def _looks_black(img: QImage) -> bool:
+    small = img.scaled(16, 16)
+    return all(QColor(small.pixel(x, y)).value() < 3 for x in range(16) for y in range(16))
+
+
+def grab_all() -> list[ScreenShot]:
+    origins = platform_win.monitor_origins()
+    return [grab_screen(s, origins) for s in QGuiApplication.screens()]
+
+
+class CaptureOverlay(QWidget):
+    """One frozen-screenshot overlay per monitor."""
+
+    def __init__(self, session: "CaptureSession", shot: ScreenShot, windows) -> None:
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.session = session
+        self.shot = shot
+        self.windows = windows        # [(QRect window, [QRect children])], local logical
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.BlankCursor)
+        self.press_pos: QPoint | None = None
+        self.cursor_pos = self.mapFromGlobal(QCursor.pos())
+        self.selection: QRect | None = None
+        self.dragging = False
+        self.candidates: list[QRect] = []
+        self.cand_index = 0
+        self._update_hover()
+
+    # --- geometry helpers ----------------------------------------------
+    def to_device(self, r: QRect) -> QRect:
+        d = self.shot.dpr
+        x1, y1 = round(r.left() * d), round(r.top() * d)
+        x2, y2 = round((r.right() + 1) * d), round((r.bottom() + 1) * d)
+        return QRect(x1, y1, x2 - x1, y2 - y1).intersected(self.shot.image.rect())
+
+    def hover_rect(self) -> QRect | None:
+        if self.candidates:
+            return self.candidates[min(self.cand_index, len(self.candidates) - 1)]
+        return None
+
+    def _update_hover(self) -> None:
+        p = self.cursor_pos
+        prev = self.hover_rect()
+        self.candidates = []
+        for win, children in self.windows:
+            if win.contains(p):
+                inner = sorted((c for c in children if c.contains(p)),
+                               key=lambda c: c.width() * c.height(), reverse=True)
+                self.candidates = [win] + [c for c in inner if c != win]
+                break
+        if not self.candidates:
+            self.candidates = [self.rect()]
+        if prev not in self.candidates:
+            self.cand_index = 0
+
+    def active_rect(self) -> QRect | None:
+        if self.dragging and self.selection is not None:
+            return self.selection
+        if self.underMouse() or self.rect().contains(self.cursor_pos):
+            return self.hover_rect()
+        return None
+
+    # --- painting -------------------------------------------------------
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self.shot.pixmap)
+        rect = self.active_rect()
+        dim = QPainterPath()
+        dim.addRect(QRectF(self.rect()))
+        if rect is not None:
+            hole = QPainterPath()
+            hole.addRect(QRectF(rect))
+            dim = dim.subtracted(hole)
+        p.fillPath(dim, DIM)
+
+        if rect is not None:
+            p.setPen(QPen(ACCENT, 2))
+            p.drawRect(QRectF(rect).adjusted(1, 1, -1, -1))
+            dev = self.to_device(rect)
+            self._draw_label(p, f"{dev.width()} × {dev.height()}", rect.topLeft() + QPoint(0, -26))
+
+        if not self.rect().contains(self.cursor_pos):
+            self._draw_hint(p)
+            return
+        c = self.cursor_pos
+        # crosshair
+        p.setPen(QPen(QColor(255, 122, 26, 200), 1, Qt.DashLine))
+        p.drawLine(0, c.y(), self.width(), c.y())
+        p.drawLine(c.x(), 0, c.x(), self.height())
+        self._draw_magnifier(p, c)
+        self._draw_hint(p)
+
+    def _draw_label(self, p: QPainter, text: str, pos: QPoint) -> None:
+        p.setFont(QFont("Segoe UI", 9, QFont.DemiBold))
+        fm = p.fontMetrics()
+        box = QRect(pos, fm.size(0, text)).adjusted(-6, -3, 6, 3)
+        if box.top() < 0:
+            box.moveTop(4)
+        box.moveLeft(max(2, min(box.left(), self.width() - box.width() - 2)))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(30, 30, 30, 220))
+        p.drawRoundedRect(box, 4, 4)
+        p.setPen(Qt.white)
+        p.drawText(box, Qt.AlignCenter, text)
+
+    def _draw_hint(self, p: QPainter) -> None:
+        if self.dragging:
+            return
+        if self.session.mode == "scroll":
+            text = ("Scrolling capture: drag over the area to scroll, or click a window  ·  "
+                    "Esc to cancel")
+        elif self.session.mode == "video":
+            text = ("Record video: drag an area or click a window  ·  Enter for the whole "
+                    "screen  ·  Esc to cancel")
+        else:
+            text = ("Drag to capture a region  ·  Click to capture a window  ·  "
+                    "Mouse wheel picks smaller/larger element  ·  Esc to cancel")
+        if self.screen() is not QGuiApplication.screenAt(QCursor.pos()):
+            return
+        p.setFont(QFont("Segoe UI", 10))
+        fm = p.fontMetrics()
+        w = fm.horizontalAdvance(text) + 28
+        box = QRect((self.width() - w) // 2, 18, w, fm.height() + 14)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(30, 30, 30, 225))
+        p.drawRoundedRect(box, 8, 8)
+        p.setPen(Qt.white)
+        p.drawText(box, Qt.AlignCenter, text)
+
+    def _draw_magnifier(self, p: QPainter, c: QPoint) -> None:
+        d = self.shot.dpr
+        dx, dy = int(c.x() * d), int(c.y() * d)
+        n, size = 15, 120
+        src = self.shot.image.copy(dx - n // 2, dy - n // 2, n, n)
+        zoom = QPixmap.fromImage(src.scaled(size, size, Qt.IgnoreAspectRatio, Qt.FastTransformation))
+        x, y = c.x() + 22, c.y() + 22
+        if x + size + 4 > self.width():
+            x = c.x() - size - 22
+        if y + size + 40 > self.height():
+            y = c.y() - size - 62
+        box = QRect(x, y, size, size)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(30, 30, 30, 230))
+        p.drawRoundedRect(box.adjusted(-3, -3, 3, 38), 6, 6)
+        p.drawPixmap(box, zoom)
+        cell = size / n
+        p.setPen(QPen(ACCENT, 1))
+        p.setBrush(Qt.NoBrush)
+        p.drawRect(QRectF(x + cell * (n // 2), y + cell * (n // 2), cell, cell))
+        color = QColor(self.shot.image.pixel(min(max(dx, 0), self.shot.image.width() - 1),
+                                             min(max(dy, 0), self.shot.image.height() - 1)))
+        p.setPen(Qt.white)
+        p.setFont(QFont("Segoe UI", 8))
+        p.drawText(QRect(x, y + size + 2, size, 16), Qt.AlignCenter, f"{dx}, {dy}")
+        p.drawText(QRect(x, y + size + 17, size, 16), Qt.AlignCenter,
+                   color.name().upper())
+
+    # --- input ----------------------------------------------------------
+    def mouseMoveEvent(self, e) -> None:
+        self.cursor_pos = e.position().toPoint()
+        if self.press_pos is not None:
+            if not self.dragging and (self.cursor_pos - self.press_pos).manhattanLength() > 4:
+                self.dragging = True
+            if self.dragging:
+                a, b = self.press_pos, self.cursor_pos
+                self.selection = QRect(min(a.x(), b.x()), min(a.y(), b.y()),
+                                       abs(b.x() - a.x()), abs(b.y() - a.y()))
+        else:
+            self._update_hover()
+        self.session.repaint_all()
+
+    def leaveEvent(self, _e) -> None:
+        self.cursor_pos = QPoint(-10000, -10000)
+        self.update()
+
+    def wheelEvent(self, e) -> None:
+        if self.dragging or not self.candidates:
+            return
+        step = 1 if e.angleDelta().y() < 0 else -1
+        self.cand_index = max(0, min(len(self.candidates) - 1, self.cand_index + step))
+        self.update()
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.RightButton:
+            self.session.cancel()
+            return
+        if e.button() == Qt.LeftButton:
+            self.press_pos = e.position().toPoint()
+            self.dragging = False
+
+    def mouseReleaseEvent(self, e) -> None:
+        if e.button() != Qt.LeftButton or self.press_pos is None:
+            return
+        rect = self.selection if self.dragging else self.hover_rect()
+        self.press_pos = None
+        self.dragging = False
+        if rect is None or rect.width() < 2 or rect.height() < 2:
+            self.selection = None
+            self.update()
+            return
+        self.session.finish(self, rect)
+
+    def keyPressEvent(self, e) -> None:
+        if e.key() == Qt.Key_Escape:
+            self.session.cancel()
+        elif e.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.session.finish(self, self.rect())
+
+
+class CaptureSession(QObject):
+    """Shows overlays on all monitors and reports the user's choice.
+
+    mode "image": emits captured(QImage)
+    mode "scroll" / "video": emits region_selected(ScreenShot, QRect local logical rect)
+    """
+    captured = Signal(QImage)
+    region_selected = Signal(object, QRect)
+    cancelled = Signal()
+
+    def __init__(self, mode: str = "image", parent=None) -> None:
+        super().__init__(parent)
+        self.mode = mode
+        self.overlays: list[CaptureOverlay] = []
+
+    def start(self) -> None:
+        wins = platform_win.list_windows()
+        for shot in grab_all():
+            geo = shot.screen.geometry()
+            local = []
+            for w in wins:
+                r = self._phys_to_local(w.rect, shot, geo)
+                if r is None:
+                    continue
+                kids = [k for k in (self._phys_to_local(c, shot, geo) for c in w.children)
+                        if k is not None]
+                local.append((r, kids))
+            ov = CaptureOverlay(self, shot, local)
+            ov.winId()
+            ov.windowHandle().setScreen(shot.screen)
+            ov.setGeometry(geo)
+            self.overlays.append(ov)
+        for ov in self.overlays:
+            ov.show()
+            ov.raise_()
+        target = next((o for o in self.overlays
+                       if o.shot.screen is QGuiApplication.screenAt(QCursor.pos())),
+                      self.overlays[0] if self.overlays else None)
+        if target:
+            target.activateWindow()
+            target.setFocus()
+            target.grabKeyboard()
+
+    @staticmethod
+    def _phys_to_local(r, shot: ScreenShot, geo: QRect) -> QRect | None:
+        d = shot.dpr
+        ox, oy = shot.phys_origin.x(), shot.phys_origin.y()
+        x1, y1 = (r[0] - ox) / d, (r[1] - oy) / d
+        x2, y2 = (r[2] - ox) / d, (r[3] - oy) / d
+        rect = QRect(round(x1), round(y1), round(x2 - x1), round(y2 - y1))
+        clipped = rect.intersected(QRect(0, 0, geo.width(), geo.height()))
+        return clipped if clipped.width() > 4 and clipped.height() > 4 else None
+
+    def repaint_all(self) -> None:
+        for ov in self.overlays:
+            ov.update()
+
+    def _close(self) -> None:
+        for ov in self.overlays:
+            ov.releaseKeyboard()
+            ov.close()
+        self.overlays = []
+
+    def cancel(self) -> None:
+        self._close()
+        self.cancelled.emit()
+
+    def finish(self, overlay: CaptureOverlay, rect: QRect) -> None:
+        shot = overlay.shot
+        if self.mode in ("scroll", "video"):
+            self._close()
+            # let the overlay disappear before the scroller / recorder starts grabbing
+            QTimer.singleShot(150, lambda: self.region_selected.emit(shot, rect))
+            return
+        img = shot.image.copy(overlay.to_device(rect))
+        self._close()
+        self.captured.emit(img)

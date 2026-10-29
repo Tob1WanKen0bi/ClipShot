@@ -1,0 +1,152 @@
+"""ffmpeg helpers: finding it, listing microphones, and building record/export commands."""
+from __future__ import annotations
+
+import glob
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QStandardPaths
+
+IS_WIN = sys.platform == "win32"
+NO_WINDOW = 0x08000000 if IS_WIN else 0      # CREATE_NO_WINDOW: no console flash
+VIDEO_SUFFIXES = (".mp4",)
+INSTALL_HINT = ("ScreenSnap uses ffmpeg to record and export videos, but could not find it.\n\n"
+                + ("Install it with:\n    winget install Gyan.FFmpeg\nthen try again, or set its "
+                   "path in Settings." if IS_WIN else
+                   "Install it with your package manager (e.g. sudo apt install ffmpeg)."))
+
+
+def is_video(path: Path) -> bool:
+    return path.suffix.lower() in VIDEO_SUFFIXES
+
+
+def find_ffmpeg(configured: str = "") -> str | None:
+    if configured and Path(configured).is_file():
+        return configured
+    found = shutil.which("ffmpeg")
+    if found or not IS_WIN:
+        return found
+    # an installer's PATH change only reaches programs started after it, so look
+    # where the PATH now points and where the usual installers put ffmpeg
+    for d in _registry_path():
+        exe = Path(d) / "ffmpeg.exe"
+        if exe.is_file():
+            return str(exe)
+    for pattern in (r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\*FFmpeg*\*\bin\ffmpeg.exe",
+                    r"%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe",
+                    r"%USERPROFILE%\scoop\shims\ffmpeg.exe",
+                    r"%ProgramData%\chocolatey\bin\ffmpeg.exe",
+                    r"%ProgramFiles%\ffmpeg\bin\ffmpeg.exe",
+                    r"C:\ffmpeg\bin\ffmpeg.exe"):
+        hits = sorted(glob.glob(os.path.expandvars(pattern)))
+        if hits:
+            return hits[-1]
+    return None
+
+
+def _registry_path() -> list[str]:
+    import winreg
+    dirs = []
+    for root, key in ((winreg.HKEY_CURRENT_USER, "Environment"),
+                      (winreg.HKEY_LOCAL_MACHINE,
+                       r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")):
+        try:
+            with winreg.OpenKey(root, key) as k:
+                value, _t = winreg.QueryValueEx(k, "Path")
+            dirs += [os.path.expandvars(d) for d in value.split(";") if d]
+        except OSError:
+            pass
+    return dirs
+
+
+def list_microphones(ffmpeg: str | None) -> list[str]:
+    """Audio input devices by the name ffmpeg expects."""
+    if not ffmpeg:
+        return []
+    if IS_WIN:
+        try:
+            r = subprocess.run([ffmpeg, "-hide_banner", "-list_devices", "true", "-f", "dshow",
+                                "-i", "dummy"], capture_output=True, text=True, timeout=10,
+                               creationflags=NO_WINDOW, encoding="utf-8", errors="replace")
+        except (OSError, subprocess.SubprocessError):
+            return []
+        return re.findall(r'"([^"]+)"\s+\(audio\)', r.stderr)
+    if shutil.which("pactl"):
+        try:
+            r = subprocess.run(["pactl", "list", "short", "sources"], capture_output=True,
+                               text=True, timeout=5)
+            names = [line.split("\t")[1] for line in r.stdout.splitlines() if "\t" in line]
+            return [n for n in names if not n.endswith(".monitor")] or ["default"]
+        except (OSError, subprocess.SubprocessError, IndexError):
+            pass
+    return ["default"]
+
+
+def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
+                mic: str | None = None, fps: int = 30) -> list[str]:
+    """Screen area in physical desktop pixels -> ffmpeg command line.
+
+    The recording is the high-quality master; exports re-encode it smaller.
+    """
+    args = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
+    if IS_WIN:
+        args += ["-thread_queue_size", "512", "-f", "gdigrab", "-framerate", str(fps),
+                 "-draw_mouse", "1", "-offset_x", str(x), "-offset_y", str(y),
+                 "-video_size", f"{w}x{h}", "-i", "desktop"]
+        if mic:
+            args += ["-thread_queue_size", "512", "-f", "dshow", "-audio_buffer_size", "50",
+                     "-i", f"audio={mic}"]
+    else:
+        display = os.environ.get("DISPLAY", ":0")
+        args += ["-thread_queue_size", "512", "-f", "x11grab", "-framerate", str(fps),
+                 "-draw_mouse", "1", "-video_size", f"{w}x{h}", "-i", f"{display}+{x},{y}"]
+        if mic:
+            args += ["-thread_queue_size", "512", "-f", "pulse", "-i", mic]
+    args += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"]
+    if mic:
+        args += ["-c:a", "aac", "-b:a", "160k"]
+    return args + ["-movflags", "+faststart", str(out)]
+
+
+def _trim(start_ms: int, end_ms: int) -> list[str]:
+    return ["-ss", f"{start_ms / 1000:.3f}", "-t", f"{max(1, end_ms - start_ms) / 1000:.3f}"]
+
+
+def export_mp4_args(ffmpeg: str, src: Path, out: Path, start_ms: int, end_ms: int,
+                    width: int = 0) -> list[str]:
+    vf = ["-vf", f"scale={width}:-2:flags=lanczos"] if width else []
+    return ([ffmpeg, "-hide_banner", "-loglevel", "error", "-y"] + _trim(start_ms, end_ms)
+            + ["-i", str(src)] + vf
+            + ["-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p",
+               "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+               "-progress", "pipe:1", "-nostats", str(out)])
+
+
+def export_gif_args(ffmpeg: str, src: Path, out: Path, start_ms: int, end_ms: int,
+                    fps: int = 15, width: int = 0) -> list[str]:
+    scale = f",scale={width}:-1:flags=lanczos" if width else ""
+    graph = (f"fps={fps}{scale},split[a][b];[a]palettegen=stats_mode=diff[p];"
+             "[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle")
+    return ([ffmpeg, "-hide_banner", "-loglevel", "error", "-y"] + _trim(start_ms, end_ms)
+            + ["-i", str(src), "-vf", graph, "-loop", "0",
+               "-progress", "pipe:1", "-nostats", str(out)])
+
+
+def thumb_path(video: Path) -> Path:
+    """Cached poster frame for a video, keyed by path and modification time."""
+    st = video.stat()
+    key = hashlib.sha1(f"{video.resolve()}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()
+    base = QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation)
+    d = Path(base) / "thumbs"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"{key}.png"
+
+
+def thumb_args(ffmpeg: str, video: Path, out: Path, width: int = 240) -> list[str]:
+    return [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(video),
+            "-frames:v", "1", "-vf", f"scale={width}:-2", str(out)]

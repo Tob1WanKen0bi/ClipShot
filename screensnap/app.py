@@ -1,0 +1,352 @@
+"""Application core: tray icon, global hotkeys, single instance, capture workflow."""
+from __future__ import annotations
+
+import argparse
+import getpass
+import os
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtGui import QAction, QImage
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
+
+from . import document, icons, media, platform_win, theme
+from .capture import CaptureSession
+from .editor import EditorWindow
+from .recorder import RecordSession
+from .scrolling import ScrollCapture
+from .settings import Settings
+from .settings_dialog import SettingsDialog
+
+SERVER_NAME = f"screensnap-{getpass.getuser()}"
+HOTKEY_CAPTURE, HOTKEY_SCROLL, HOTKEY_VIDEO = 1, 2, 3
+
+
+class ScreenSnap(QObject):
+    hotkey_pressed = Signal(int)
+
+    def __init__(self, qapp: QApplication) -> None:
+        super().__init__()
+        self.qapp = qapp
+        self.settings = Settings()
+        theme.apply(self.settings.theme)
+        self.editor: EditorWindow | None = None
+        self._session = None
+        self._scroller = None
+        self._recorder: RecordSession | None = None
+        self._hotkeys = None
+        self._editor_hidden = False
+
+        self._build_tray()
+        self.hotkey_pressed.connect(self._on_hotkey)
+        self.register_hotkeys()
+
+        self.server = QLocalServer(self)
+        QLocalServer.removeServer(SERVER_NAME)
+        self.server.listen(SERVER_NAME)
+        self.server.newConnection.connect(self._on_ipc)
+
+    # ------------------------------------------------------------ tray
+    def _build_tray(self) -> None:
+        self.tray = QSystemTrayIcon(icons.app_icon(), self)
+        self.tray.setToolTip("ScreenSnap")
+        menu = QMenu()
+        self._act_capture = QAction(icons.icon("capture"), "Capture", self)
+        self._act_capture.triggered.connect(lambda: self.start_capture("image"))
+        self._act_scroll = QAction(icons.icon("scroll"), "Scrolling capture", self)
+        self._act_scroll.triggered.connect(lambda: self.start_capture("scroll"))
+        self._act_video = QAction(icons.icon("record"), "Record video", self)
+        self._act_video.triggered.connect(lambda: self.start_capture("video"))
+        menu.addAction(self._act_capture)
+        menu.addAction(self._act_scroll)
+        menu.addAction(self._act_video)
+        menu.addSeparator()
+        menu.addAction("Open editor", self.show_editor)
+        menu.addAction(icons.icon("settings"), "Settings…", self.show_settings)
+        menu.addSeparator()
+        menu.addAction("Quit ScreenSnap", self.quit)
+        self.tray.setContextMenu(menu)
+        self.tray.activated.connect(self._tray_activated)
+        self._tray_menu = menu
+        self._update_tray_labels()
+        self.tray.show()
+
+    def _update_tray_labels(self) -> None:
+        s = self.settings
+        recording = self._recorder is not None
+        for act, label, key in ((self._act_capture, "Capture", s.hotkey_capture),
+                                (self._act_scroll, "Scrolling capture", s.hotkey_scroll),
+                                (self._act_video, "Stop recording" if recording else "Record video",
+                                 s.hotkey_video)):
+            act.setText(f"{label}\t{key}" if key else label)
+
+    def _tray_activated(self, reason) -> None:
+        if reason == QSystemTrayIcon.Trigger:
+            if self._recorder is not None:
+                self._recorder.stop()
+            else:
+                self.start_capture("image")
+        elif reason in (QSystemTrayIcon.MiddleClick, QSystemTrayIcon.DoubleClick):
+            self.show_editor()
+
+    # ------------------------------------------------------------ hotkeys
+    def register_hotkeys(self) -> None:
+        if self._hotkeys is not None:
+            self._hotkeys.stop()
+            self._hotkeys = None
+        if not platform_win.IS_WIN:
+            return      # Linux: bind a desktop shortcut to `screensnap --capture`
+        bindings = {HOTKEY_CAPTURE: self.settings.hotkey_capture,
+                    HOTKEY_SCROLL: self.settings.hotkey_scroll,
+                    HOTKEY_VIDEO: self.settings.hotkey_video}
+        self._hotkeys = platform_win.HotkeyThread(bindings, self.hotkey_pressed.emit)
+        failed = self._hotkeys.start_and_wait()
+        if failed:
+            msg = (f"Could not register hotkey {', '.join(failed)} – another program is using it.")
+            if any("Print" in f for f in failed):
+                msg += ("\nTurn off Windows Settings › Accessibility › Keyboard › "
+                        "'Use the Print screen key to open screen capture', then restart ScreenSnap, "
+                        "or pick another hotkey in Settings.")
+            QTimer.singleShot(1500, lambda: self.tray.showMessage(
+                "ScreenSnap", msg, QSystemTrayIcon.Warning, 12000))
+
+    def _on_hotkey(self, hid: int) -> None:
+        self.start_capture({HOTKEY_SCROLL: "scroll", HOTKEY_VIDEO: "video"}.get(hid, "image"))
+
+    # ------------------------------------------------------------ IPC
+    def _on_ipc(self) -> None:
+        sock = self.server.nextPendingConnection()
+        sock.waitForReadyRead(1000)
+        cmd = bytes(sock.readAll()).decode(errors="ignore").strip()
+        sock.disconnectFromServer()
+        self.handle_command(cmd)
+
+    def handle_command(self, cmd: str) -> None:
+        if cmd == "capture":
+            self.start_capture("image")
+        elif cmd == "scroll":
+            self.start_capture("scroll")
+        elif cmd == "video":
+            self.start_capture("video")
+        elif cmd.startswith("open:"):
+            self.open_file(Path(cmd[5:]))
+        elif cmd in ("editor", "library"):
+            self.show_editor()
+
+    # ------------------------------------------------------------ windows
+    def _get_editor(self) -> tuple[EditorWindow, bool]:
+        """The single editor window, created on demand. Returns (editor, newly_created)."""
+        ed = self.editor
+        if ed is not None and (ed.isVisible() or self._editor_hidden):
+            return ed, False                  # (hidden by us during a capture)
+        ed = EditorWindow(self.settings)
+        ed.capture_requested.connect(self.start_capture)
+        ed.settings_requested.connect(self.show_settings)
+        ed.destroyed.connect(
+            lambda _=None, e=ed: setattr(self, "editor", None) if self.editor is e else None)
+        self.editor = ed
+        return ed, True
+
+    def _present(self, ed: EditorWindow) -> None:
+        self._editor_hidden = False
+        if ed.isMinimized():
+            ed.showNormal()
+        ed.show()
+        ed.raise_()
+        ed.activateWindow()
+
+    def show_editor(self) -> None:
+        ed, new = self._get_editor()
+        if new:
+            ed.open_latest()
+        self._present(ed)
+
+    def show_settings(self) -> None:
+        parent = self.editor if self.editor is not None and self.editor.isVisible() else None
+        dlg = SettingsDialog(self.settings, parent)
+        if dlg.exec():
+            theme.apply(self.settings.theme)
+            self.register_hotkeys()
+            self._update_tray_labels()
+            if self.editor is not None:
+                self.editor.update_hotkey_tips()
+                self.editor.tray.refresh()
+                if self.settings.theme in self.editor.theme_actions:
+                    self.editor.theme_actions[self.settings.theme].setChecked(True)
+
+    def open_file(self, path: Path) -> None:
+        if media.is_video(path):
+            ed, _new = self._get_editor()
+            if ed.open_path(path):
+                self._present(ed)
+            else:
+                self._restore_editor()
+            return
+        doc = document.load(path)
+        if doc is None:
+            QMessageBox.warning(None, "ScreenSnap", f"Could not open {path}")
+            return
+        self._open_editor(doc)
+
+    def _open_editor(self, doc: document.Doc) -> None:
+        """Show the capture in the (single) editor window, like SnagIt."""
+        ed, _new = self._get_editor()
+        if ed.open_doc(doc):
+            self._present(ed)
+        else:
+            self._restore_editor()
+
+    # ------------------------------------------------------------ capture flow
+    def _busy(self) -> bool:
+        return any(x is not None for x in (self._session, self._scroller, self._recorder))
+
+    def start_capture(self, mode: str) -> None:
+        if self._recorder is not None:
+            if mode == "video":
+                self._recorder.stop()      # the video hotkey toggles recording
+            return
+        if self._busy():
+            return
+        if mode == "video" and not self._can_record():
+            return
+        ed = self.editor
+        self._editor_hidden = ed is not None and ed.isVisible() and not ed.isMinimized()
+        if self._editor_hidden:
+            ed.hide()
+        # give the window manager a moment to remove our window from the screen
+        QTimer.singleShot(250 if self._editor_hidden else 30, lambda: self._begin(mode))
+
+    def _can_record(self) -> bool:
+        if sys.platform.startswith("linux") and os.environ.get("WAYLAND_DISPLAY"):
+            QMessageBox.information(None, "ScreenSnap", "Screen recording needs an X11 session; "
+                                    "it does not work under Wayland yet.")
+            return False
+        if media.find_ffmpeg(self.settings.ffmpeg_path) is None:
+            QMessageBox.information(None, "ScreenSnap", media.INSTALL_HINT)
+            return False
+        return True
+
+    def _begin(self, mode: str) -> None:
+        self._session = CaptureSession(mode, self)
+        self._session.captured.connect(self._on_captured)
+        self._session.region_selected.connect(
+            self._on_video_region if mode == "video" else self._on_scroll_region)
+        self._session.cancelled.connect(self._on_cancel)
+        self._session.start()
+
+    def _restore_editor(self) -> None:
+        if self._editor_hidden and self.editor is not None:
+            self._editor_hidden = False
+            self.editor.show()
+        self._editor_hidden = False
+
+    def _on_cancel(self) -> None:
+        self._session = None
+        self._scroller = None
+        self._recorder = None
+        self._update_tray_labels()
+        self._restore_editor()
+
+    def _on_scroll_region(self, shot, rect) -> None:
+        self._session = None
+        self._scroller = ScrollCapture(shot, rect, self.settings.auto_scroll, self)
+        self._scroller.finished.connect(self._on_captured)
+        self._scroller.cancelled.connect(self._on_cancel)
+        self._scroller.start()
+
+    def _on_video_region(self, shot, rect) -> None:
+        self._session = None
+        ffmpeg = media.find_ffmpeg(self.settings.ffmpeg_path)
+        self._recorder = RecordSession(shot, rect, self.settings, ffmpeg, self)
+        self._recorder.finished.connect(self._on_recorded)
+        self._recorder.cancelled.connect(self._on_cancel)
+        self._recorder.failed.connect(self._on_record_failed)
+        self._recorder.start()
+        self._update_tray_labels()
+
+    def _on_recorded(self, path: Path) -> None:
+        self._recorder = None
+        self._update_tray_labels()
+        self.open_file(path)
+
+    def _on_record_failed(self, message: str) -> None:
+        self._recorder = None
+        self._update_tray_labels()
+        self._restore_editor()
+        QMessageBox.warning(None, "ScreenSnap", f"Recording failed.\n\n{message[-1500:]}")
+
+    def _on_captured(self, img: QImage) -> None:
+        self._session = None
+        self._scroller = None
+        path = self.settings.new_capture_path()
+        if not img.save(str(path), "PNG"):
+            QMessageBox.warning(None, "ScreenSnap", f"Could not save capture to\n{path}")
+            path = None
+        if self.settings.copy_to_clipboard:
+            QApplication.clipboard().setImage(img)
+        if self.settings.open_editor:
+            doc = document.load(path) if path is not None else None
+            self._open_editor(doc or document.from_image(img))
+        else:
+            self._restore_editor()
+            if self.editor is not None:
+                self.editor.tray.refresh()
+            if path is not None:
+                self.tray.showMessage("ScreenSnap", f"Saved {path.name}",
+                                      QSystemTrayIcon.Information, 2500)
+
+    def quit(self) -> None:
+        if self._recorder is not None:
+            self._recorder.stop_blocking()     # keep what was recorded so far
+        if self.editor is not None and not self.editor.close():
+            return  # user cancelled closing an unsaved capture
+        if self._hotkeys is not None:
+            self._hotkeys.stop()
+        self.tray.hide()
+        self.qapp.quit()
+
+
+def _send_to_running(cmd: str) -> bool:
+    sock = QLocalSocket()
+    sock.connectToServer(SERVER_NAME)
+    if not sock.waitForConnected(300):
+        return False
+    sock.write(cmd.encode())
+    sock.waitForBytesWritten(1000)
+    sock.disconnectFromServer()
+    return True
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="screensnap")
+    g = parser.add_mutually_exclusive_group()
+    g.add_argument("--capture", action="store_true", help="start a region/window capture")
+    g.add_argument("--scroll", action="store_true", help="start a scrolling capture")
+    g.add_argument("--video", action="store_true", help="start or stop a screen recording")
+    g.add_argument("--background", action="store_true", help="start minimised to the tray")
+    parser.add_argument("file", nargs="?", help="open a PNG or MP4 in the editor")
+    args = parser.parse_args(argv)
+
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ScreenSnap.ScreenSnap")
+
+    qapp = QApplication(sys.argv[:1])
+    qapp.setApplicationName("ScreenSnap")
+    qapp.setOrganizationName("ScreenSnap")
+    qapp.setQuitOnLastWindowClosed(False)
+    qapp.setWindowIcon(icons.app_icon())
+
+    cmd = ("capture" if args.capture else "scroll" if args.scroll else
+           "video" if args.video else
+           f"open:{Path(args.file).resolve()}" if args.file else "" if args.background
+           else "editor")
+    if _send_to_running(cmd or "noop"):
+        return 0
+
+    app = ScreenSnap(qapp)
+    if cmd:
+        QTimer.singleShot(0, lambda: app.handle_command(cmd))
+    return qapp.exec()

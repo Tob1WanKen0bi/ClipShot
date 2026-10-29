@@ -1,0 +1,210 @@
+"""Persistent user settings (registry on Windows, ini file on Linux)."""
+from __future__ import annotations
+
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import QSettings, QStandardPaths
+
+
+def _default_save_dir() -> Path:
+    pictures = QStandardPaths.writableLocation(QStandardPaths.PicturesLocation)
+    base = Path(pictures) if pictures else Path.home() / "Pictures"
+    return base / "ScreenSnap"
+
+
+class Settings:
+    def __init__(self) -> None:
+        self._s = QSettings("ScreenSnap", "ScreenSnap")
+
+    # --- generic helpers -------------------------------------------------
+    def _get(self, key: str, default, typ=str):
+        return self._s.value(key, default, type=typ)
+
+    def _set(self, key: str, value) -> None:
+        self._s.setValue(key, value)
+        self._s.sync()
+
+    # --- properties ------------------------------------------------------
+    @property
+    def save_dir(self) -> Path:
+        return Path(self._get("save_dir", str(_default_save_dir())))
+
+    @save_dir.setter
+    def save_dir(self, value: Path) -> None:
+        self._set("save_dir", str(value))
+
+    @property
+    def filename_pattern(self) -> str:
+        return self._get("filename_pattern", "Snap_%Y-%m-%d_%H-%M-%S")
+
+    @filename_pattern.setter
+    def filename_pattern(self, value: str) -> None:
+        self._set("filename_pattern", value)
+
+    @property
+    def copy_to_clipboard(self) -> bool:
+        return self._get("copy_to_clipboard", True, bool)
+
+    @copy_to_clipboard.setter
+    def copy_to_clipboard(self, value: bool) -> None:
+        self._set("copy_to_clipboard", value)
+
+    @property
+    def open_editor(self) -> bool:
+        return self._get("open_editor", True, bool)
+
+    @open_editor.setter
+    def open_editor(self, value: bool) -> None:
+        self._set("open_editor", value)
+
+    @property
+    def autosave_edits(self) -> bool:
+        return self._get("autosave_edits", True, bool)
+
+    @autosave_edits.setter
+    def autosave_edits(self, value: bool) -> None:
+        self._set("autosave_edits", value)
+
+    @property
+    def theme(self) -> str:
+        return self._get("theme", "system")
+
+    @theme.setter
+    def theme(self, value: str) -> None:
+        self._set("theme", value)
+
+    @property
+    def hotkey_video(self) -> str:
+        return self._get("hotkey_video", "Shift+Print")
+
+    @hotkey_video.setter
+    def hotkey_video(self, value: str) -> None:
+        self._set("hotkey_video", value)
+
+    @property
+    def record_mic(self) -> bool:
+        return self._get("record_mic", False, bool)
+
+    @record_mic.setter
+    def record_mic(self, value: bool) -> None:
+        self._set("record_mic", value)
+
+    @property
+    def mic_device(self) -> str:
+        """Microphone name as ffmpeg lists it; empty means the first one found."""
+        return self._get("mic_device", "")
+
+    @mic_device.setter
+    def mic_device(self, value: str) -> None:
+        self._set("mic_device", value)
+
+    @property
+    def ffmpeg_path(self) -> str:
+        """Explicit ffmpeg executable; empty means search PATH and common install places."""
+        return self._get("ffmpeg_path", "")
+
+    @ffmpeg_path.setter
+    def ffmpeg_path(self, value: str) -> None:
+        self._set("ffmpeg_path", value)
+
+    @property
+    def show_tray(self) -> bool:
+        return self._get("show_tray", True, bool)
+
+    @show_tray.setter
+    def show_tray(self, value: bool) -> None:
+        self._set("show_tray", value)
+
+    @property
+    def hotkey_capture(self) -> str:
+        return self._get("hotkey_capture", "Print")
+
+    @hotkey_capture.setter
+    def hotkey_capture(self, value: str) -> None:
+        self._set("hotkey_capture", value)
+
+    @property
+    def hotkey_scroll(self) -> str:
+        return self._get("hotkey_scroll", "Ctrl+Print")
+
+    @hotkey_scroll.setter
+    def hotkey_scroll(self, value: str) -> None:
+        self._set("hotkey_scroll", value)
+
+    @property
+    def auto_scroll(self) -> bool:
+        return self._get("auto_scroll", True, bool)
+
+    @auto_scroll.setter
+    def auto_scroll(self, value: bool) -> None:
+        self._set("auto_scroll", value)
+
+    # --- per-tool editor styles -----------------------------------------
+    def tool_style(self, tool: str, default_color: str, default_size: int) -> tuple[str, int]:
+        color = self._get(f"tools/{tool}/color", default_color)
+        size = self._get(f"tools/{tool}/size", default_size, int)
+        return color, size
+
+    def set_tool_style(self, tool: str, color: str, size: int) -> None:
+        self._s.setValue(f"tools/{tool}/color", color)
+        self._s.setValue(f"tools/{tool}/size", size)
+
+    # --- helpers ---------------------------------------------------------
+    def new_capture_path(self, suffix: str = ".png") -> Path:
+        folder = self.save_dir
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            stem = datetime.now().strftime(self.filename_pattern)
+        except ValueError:
+            stem = datetime.now().strftime("Snap_%Y-%m-%d_%H-%M-%S")
+        path = folder / f"{stem}{suffix}"
+        n = 2
+        while path.exists():
+            path = folder / f"{stem}_{n}{suffix}"
+            n += 1
+        return path
+
+    # --- start with OS ---------------------------------------------------
+    @property
+    def start_with_os(self) -> bool:
+        if sys.platform == "win32":
+            run = QSettings(r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run",
+                            QSettings.NativeFormat)
+            return run.contains("ScreenSnap")
+        return _linux_autostart_file().exists()
+
+    @start_with_os.setter
+    def start_with_os(self, enabled: bool) -> None:
+        cmd = _launch_command()
+        if sys.platform == "win32":
+            run = QSettings(r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run",
+                            QSettings.NativeFormat)
+            if enabled:
+                run.setValue("ScreenSnap", cmd + " --background")
+            else:
+                run.remove("ScreenSnap")
+            run.sync()
+        else:
+            f = _linux_autostart_file()
+            if enabled:
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text("[Desktop Entry]\nType=Application\nName=ScreenSnap\n"
+                             f"Exec={cmd} --background\nX-GNOME-Autostart-enabled=true\n")
+            elif f.exists():
+                f.unlink()
+
+
+def _linux_autostart_file() -> Path:
+    return Path.home() / ".config" / "autostart" / "screensnap.desktop"
+
+
+def _launch_command() -> str:
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}"'
+    exe = Path(sys.executable)
+    if sys.platform == "win32" and exe.with_name("pythonw.exe").exists():
+        exe = exe.with_name("pythonw.exe")
+    launcher = Path(__file__).resolve().parent.parent / "screensnap.pyw"
+    return f'"{exe}" "{launcher}"'

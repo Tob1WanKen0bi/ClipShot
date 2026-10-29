@@ -1,0 +1,1024 @@
+"""The main window. Capture buttons along the top, drawing tools down the left (like
+Photoshop), the open capture in the middle and every capture in a tray along the bottom."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import (QEvent, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QUrl,
+                            Signal)
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QDrag, QFont,
+                           QGuiApplication, QImage, QKeySequence, QPainter, QPalette, QPen,
+                           QPixmap, QUndoStack)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QFrame,
+                               QGraphicsPixmapItem, QGraphicsScene, QGridLayout, QHBoxLayout,
+                               QLabel, QMainWindow, QMenu, QMessageBox, QPushButton, QSizePolicy,
+                               QSlider, QStackedWidget, QToolBar, QToolButton, QVBoxLayout,
+                               QWidget)
+
+from .. import document, icons, media, theme
+from ..document import Doc
+from ..library import CaptureList, copy_file_to_clipboard, show_in_folder
+from .canvas import EXPAND_FILL, CanvasView
+from .commands import AddCommand, CropCommand, RemoveCommand, StateCommand
+from .items import ImageItem, StepItem, item_from_state
+from .video import VideoPage
+
+INK_COLORS = ["#000000", "#FFFFFF", "#7A7574", "#E81123", "#FF8C00", "#FFE100",
+              "#16C60C", "#00B7C3", "#0063B1", "#886CE4", "#E3008C", "#8E562E"]
+HIGHLIGHT_COLORS = ["#FFF100", "#FFB900", "#FF4F4F", "#FF66FF", "#B4A0FF",
+                    "#00E5FF", "#7CFC00", "#2BFFA8"]
+
+# name, tooltip, default color, default size, (min, max) -- None = no style popup
+TOOLS = [
+    ("select", "Select & move (V)", None),
+    ("pen", "Ballpoint pen (P)", ("#E81123", 4, (1, 30), "Thickness")),
+    ("highlighter", "Highlighter (H)", ("#FFF100", 18, (6, 48), "Thickness")),
+    ("eraser", "Eraser – removes whole strokes (E)", None),
+    None,
+    ("arrow", "Arrow (A) – Shift snaps to 45°", ("#E81123", 5, (1, 20), "Thickness")),
+    ("line", "Line (L) – Shift snaps to 45°", ("#E81123", 4, (1, 20), "Thickness")),
+    ("rect", "Rectangle (R) – Shift for square", ("#E81123", 4, (1, 20), "Thickness")),
+    ("ellipse", "Ellipse (O) – Shift for circle", ("#E81123", 4, (1, 20), "Thickness")),
+    None,
+    ("text", "Text (T)", ("#E81123", 28, (10, 120), "Font size")),
+    ("callout", "Callout (K)", ("#0063B1", 20, (10, 72), "Font size")),
+    ("step", "Step number (N)", ("#E81123", 36, (16, 96), "Size")),
+    ("blur", "Pixelate (B)", ("#000000", 12, (3, 40), "Block size")),
+    None,
+    ("crop", "Crop or enlarge the canvas (C)", None),
+]
+TOOL_INFO = {t[0]: t for t in TOOLS if t}
+PAGES = {"image": 0, "video": 1, "empty": 2}
+
+
+class StylePopup(QFrame):
+    """Flyout with colour swatches and a size slider, like the Snipping Tool pen menu."""
+
+    def __init__(self, parent, tool: str, color: QColor, size: int, on_change) -> None:
+        super().__init__(parent, Qt.Popup)
+        _, label, (dcol, dsize, (lo, hi), size_label) = TOOL_INFO[tool]
+        self.on_change = on_change
+        self.color = QColor(color)
+        self.setFrameShape(QFrame.StyledPanel)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(10)
+        title = QLabel(label.split(" (")[0])
+        title.setStyleSheet("font-weight:600;")
+        lay.addWidget(title)
+
+        if tool != "blur":
+            grid = QGridLayout()
+            grid.setSpacing(6)
+            colors = HIGHLIGHT_COLORS if tool == "highlighter" else INK_COLORS
+            for i, c in enumerate(colors):
+                b = QToolButton()
+                b.setFixedSize(28, 28)
+                ring = "#0078d4" if QColor(c) == self.color else "rgba(128,128,128,0.6)"
+                b.setStyleSheet(f"QToolButton{{background:{c};border:2px solid {ring};"
+                                "border-radius:14px;}QToolButton:hover{border-color:#0078d4;}")
+                b.clicked.connect(lambda _=False, c=c: self._pick(QColor(c)))
+                grid.addWidget(b, i // 6, i % 6)
+            lay.addLayout(grid)
+            more = QToolButton()
+            more.setText("More colours…")
+            more.setAutoRaise(True)
+            more.clicked.connect(self._custom)
+            lay.addWidget(more, 0, Qt.AlignLeft)
+
+        row = QHBoxLayout()
+        row.addWidget(QLabel(size_label))
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(lo, hi)
+        self.slider.setValue(size)
+        self.slider.setMinimumWidth(170)
+        self.value = QLabel(str(size))
+        self.value.setMinimumWidth(26)
+        self.slider.valueChanged.connect(self._sized)
+        row.addWidget(self.slider)
+        row.addWidget(self.value)
+        lay.addLayout(row)
+
+    def _pick(self, c: QColor) -> None:
+        self.color = c
+        self.on_change(self.color, self.slider.value())
+        self.close()
+
+    def _custom(self) -> None:
+        c = QColorDialog.getColor(self.color, self, "Pick a colour")
+        if c.isValid():
+            self._pick(c)
+
+    def _sized(self, v: int) -> None:
+        self.value.setText(str(v))
+        self.on_change(self.color, v)
+
+
+class SwatchButton(QToolButton):
+    """Colour and size of the current tool at the foot of the tool bar, like Photoshop's
+    colour chips. Click it to change them."""
+
+    def __init__(self, editor: "EditorWindow") -> None:
+        super().__init__()
+        self.editor = editor
+        self.setFixedSize(46, 54)
+        self.setAutoRaise(True)
+        self.setToolTip("Colour and size of the current tool")
+        self.clicked.connect(lambda: editor.show_style_popup(editor.view.tool, self))
+
+    def paintEvent(self, e) -> None:
+        super().paintEvent(e)
+        style = self.editor.current_style()
+        if style is None:
+            return
+        color, size = style
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        text = self.palette().color(QPalette.WindowText)
+        if self.editor.view.tool != "blur":
+            p.setPen(QPen(self.palette().color(QPalette.Mid), 1.5))
+            p.setBrush(color)
+            p.drawEllipse(QPointF(self.width() / 2, 19), 11, 11)
+        f = QFont(self.font())
+        f.setPointSizeF(8)
+        p.setFont(f)
+        p.setPen(text)
+        p.drawText(QRectF(0, 33, self.width(), 16), Qt.AlignCenter, f"{size} px")
+
+
+class DragOutButton(QToolButton):
+    """Drag the (saved) capture into another app: chat, email, Explorer…"""
+
+    def __init__(self, editor: "EditorWindow") -> None:
+        super().__init__()
+        self.editor = editor
+        self._press: QPoint | None = None
+
+    def mousePressEvent(self, e) -> None:
+        self._press = e.position().toPoint()
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e) -> None:
+        if self._press is None or (e.position().toPoint() - self._press).manhattanLength() < 6:
+            return
+        self._press = None
+        self.setDown(False)
+        path = self.editor.ensure_saved()
+        if path is None:
+            return
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(path))])
+        drag = QDrag(self)
+        if self.editor.mode == "image":
+            img = self.editor.render_image()
+            mime.setImageData(img)
+            drag.setPixmap(QPixmap.fromImage(img).scaled(160, 160, Qt.KeepAspectRatio,
+                                                          Qt.SmoothTransformation))
+        drag.setMimeData(mime)
+        drag.exec(Qt.CopyAction)
+
+
+class EmptyPage(QWidget):
+    """Shown when there is nothing to edit yet."""
+
+    def __init__(self, editor: "EditorWindow") -> None:
+        super().__init__()
+        lay = QVBoxLayout(self)
+        lay.addStretch(1)
+        title = QLabel("No capture open")
+        title.setAlignment(Qt.AlignCenter)
+        title.setStyleSheet("font-size:20pt;font-weight:600;")
+        self.hint = QLabel()
+        self.hint.setAlignment(Qt.AlignCenter)
+        self.hint.setStyleSheet("color:gray;font-size:11pt;")
+        lay.addWidget(title)
+        lay.addSpacing(6)
+        lay.addWidget(self.hint)
+        lay.addSpacing(18)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.buttons = []
+        for mode, name, label in (("image", "capture", "Capture"),
+                                  ("scroll", "scroll", "Scrolling capture"),
+                                  ("video", "record", "Record video")):
+            b = QPushButton(label)
+            b.setIconSize(QSize(22, 22))
+            b.setMinimumHeight(40)
+            b.setMinimumWidth(150)
+            b.clicked.connect(lambda _=False, m=mode: editor.capture_requested.emit(m))
+            row.addWidget(b)
+            self.buttons.append((b, name))
+        row.addStretch(1)
+        lay.addLayout(row)
+        lay.addStretch(2)
+
+    def update_text(self, s) -> None:
+        keys = [k for k in (s.hotkey_capture, s.hotkey_scroll, s.hotkey_video)]
+        self.hint.setText("Take a screenshot or record your screen. Hotkeys: "
+                          f"{keys[0] or '–'} capture · {keys[1] or '–'} scrolling · "
+                          f"{keys[2] or '–'} video")
+
+
+class EditorWindow(QMainWindow):
+    """Like SnagIt: one window, the open capture in the middle, all captures in the tray.
+
+    Clicking another capture in the tray switches to it; its annotations stay editable.
+    """
+    saved = Signal(Path)
+    capture_requested = Signal(str)        # "image" | "scroll" | "video"
+    settings_requested = Signal()
+
+    def __init__(self, settings, doc: Doc | None = None) -> None:
+        super().__init__()
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setWindowIcon(icons.app_icon())
+        self.settings = settings
+        self.mode = "empty"
+        self.path: Path | None = None
+        self._digest: str | None = None
+        self._loaded_items: list = []
+        self._icon_targets: list = []      # (widget or action, icon name), redone on theme change
+        self._theme_pending = False
+        self._z = 0
+        self._styles: dict[str, tuple[QColor, int]] = {}
+        for name, info in TOOL_INFO.items():
+            if info[2]:
+                col, size = settings.tool_style(name, info[2][0], info[2][1])
+                self._styles[name] = (QColor(col), size)
+        self._prev_tool = "pen"
+
+        self.scene = QGraphicsScene(self)
+        self.bg_item = QGraphicsPixmapItem()
+        self.bg_item.setZValue(-1000)
+        self.bg_item.setTransformationMode(Qt.SmoothTransformation)
+        self.scene.addItem(self.bg_item)
+        blank = QImage(800, 500, QImage.Format_RGB32)
+        blank.fill(Qt.white)
+        self.set_base_image(blank)
+
+        self.undo = QUndoStack(self)
+        self.undo.cleanChanged.connect(lambda _c: self._update_title())
+        self.view = CanvasView(self)
+        self.view.zoomChanged.connect(lambda z: self.zoom_label.setText(f"{round(z * 100)}%"))
+        self.video = VideoPage(self)
+        self.video.exported.connect(self._exported)
+        self.empty = EmptyPage(self)
+        self.stack = QStackedWidget()
+        for page in (self.view, self.video, self.empty):
+            self.stack.addWidget(page)
+
+        self.tray = CaptureList(settings)
+        self.tray.open_requested.connect(self.open_path)
+        self.tray.insert_requested.connect(self._insert_file)
+        self.tray.renamed.connect(self.file_renamed)
+        self.tray.deleted.connect(self.files_deleted)
+        central = QWidget()
+        lay = QVBoxLayout(central)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(self.stack, 1)
+        lay.addWidget(self.tray)
+        self.setCentralWidget(central)
+
+        self._build_topbar()
+        self._build_toolbox()
+        self._build_statusbar()
+        self._build_shortcuts()
+        self.update_hotkey_tips()
+        self.select_tool("pen")
+        QGuiApplication.styleHints().colorSchemeChanged.connect(lambda _s: self._schedule_theme())
+        if doc is not None:
+            self._load(doc)
+        else:
+            self._show_empty()
+        self._refresh_theme()
+        self._initial_size()
+
+    # ----------------------------------------------------------- UI building
+    def _set_icon(self, obj, name: str) -> None:
+        obj.setIcon(icons.icon(name))
+        self._icon_targets.append((obj, name))
+
+    def _action(self, tb: QToolBar, icon_name: str, text: str, slot, tip: str | None = None,
+                with_text: bool = False) -> QAction:
+        a = QAction(text, self)
+        self._set_icon(a, icon_name)
+        a.setToolTip(tip or text)
+        a.triggered.connect(slot)
+        tb.addAction(a)
+        if with_text:
+            tb.widgetForAction(a).setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        return a
+
+    @staticmethod
+    def _spacer(vertical: bool = False) -> QWidget:
+        w = QWidget()
+        w.setSizePolicy(QSizePolicy.Preferred if vertical else QSizePolicy.Expanding,
+                        QSizePolicy.Expanding if vertical else QSizePolicy.Preferred)
+        return w
+
+    def _build_topbar(self) -> None:
+        tb = QToolBar("Capture", self)
+        tb.setMovable(False)
+        tb.setFloatable(False)
+        tb.setIconSize(QSize(22, 22))
+        tb.setContextMenuPolicy(Qt.PreventContextMenu)
+        self.addToolBar(Qt.TopToolBarArea, tb)
+        self.topbar = tb
+        self.act_capture = self._action(tb, "capture", "Capture",
+                                        lambda: self.capture_requested.emit("image"),
+                                        with_text=True)
+        self.act_scroll = self._action(tb, "scroll", "Scrolling capture",
+                                       lambda: self.capture_requested.emit("scroll"),
+                                       with_text=True)
+        self.act_record = self._action(tb, "record", "Record video",
+                                       lambda: self.capture_requested.emit("video"),
+                                       with_text=True)
+        tb.addSeparator()
+        self.act_undo = self._action(tb, "undo", "Undo", self.do_undo, "Undo (Ctrl+Z)")
+        self.act_redo = self._action(tb, "redo", "Redo", self.do_redo, "Redo (Ctrl+Y)")
+        self.undo.canUndoChanged.connect(lambda ok: self.act_undo.setEnabled(ok and self.mode == "image"))
+        self.undo.canRedoChanged.connect(lambda ok: self.act_redo.setEnabled(ok and self.mode == "image"))
+        self.act_undo.setEnabled(False)
+        self.act_redo.setEnabled(False)
+
+        # crop confirm buttons (only visible while cropping)
+        self.crop_sep = tb.addSeparator()
+        self.act_crop_ok = self._action(tb, "check", "Apply crop", self.apply_crop,
+                                        "Apply crop (Enter)", with_text=True)
+        self.act_crop_cancel = self._action(tb, "close", "Cancel", self.cancel_crop,
+                                            "Cancel crop (Esc)")
+        for a in (self.crop_sep, self.act_crop_ok, self.act_crop_cancel):
+            a.setVisible(False)
+
+        tb.addWidget(self._spacer())
+        self.act_copy = self._action(tb, "copy", "Copy", self.copy_to_clipboard,
+                                     "Copy with all annotations (Ctrl+C)")
+        self.act_save = self._action(tb, "save", "Save", self.save, "Save (Ctrl+S)")
+        self.act_saveas = self._action(tb, "saveas", "Save as…", self.save_as,
+                                       "Save as… (Ctrl+Shift+S)")
+        self.drag_btn = DragOutButton(self)
+        self._set_icon(self.drag_btn, "drag")
+        self.drag_btn.setIconSize(QSize(22, 22))
+        self.drag_btn.setAutoRaise(True)
+        self.drag_btn.setToolTip("Drag this into another app (chat, email, Explorer…)")
+        tb.addWidget(self.drag_btn)
+        tb.addSeparator()
+        self._action(tb, "folder", "Open folder", self.open_folder,
+                     "Open the captures folder")
+        self._action(tb, "settings", "Settings", self.settings_requested.emit, "Settings")
+        self.theme_btn = QToolButton()
+        self._set_icon(self.theme_btn, "theme")
+        self.theme_btn.setAutoRaise(True)
+        self.theme_btn.setIconSize(QSize(22, 22))
+        self.theme_btn.setToolTip("Theme: light or dark")
+        self.theme_btn.setPopupMode(QToolButton.InstantPopup)
+        menu = QMenu(self.theme_btn)
+        group = QActionGroup(menu)
+        self.theme_actions = {}
+        for key, label in theme.THEMES.items():
+            a = menu.addAction(label)
+            a.setCheckable(True)
+            a.setChecked(self.settings.theme == key)
+            a.triggered.connect(lambda _=False, k=key: self.set_theme(k))
+            group.addAction(a)
+            self.theme_actions[key] = a
+        self.theme_btn.setMenu(menu)
+        tb.addWidget(self.theme_btn)
+
+    def _build_toolbox(self) -> None:
+        tb = QToolBar("Tools", self)
+        tb.setMovable(False)
+        tb.setFloatable(False)
+        tb.setIconSize(QSize(22, 22))
+        tb.setContextMenuPolicy(Qt.PreventContextMenu)
+        self.addToolBar(Qt.LeftToolBarArea, tb)
+        self.toolbox = tb
+        self.tool_buttons: dict[str, QToolButton] = {}
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        for t in TOOLS:
+            if t is None:
+                tb.addSeparator()
+                continue
+            name, tip, style = t
+            b = QToolButton()
+            b.setCheckable(True)
+            b.setAutoRaise(True)
+            b.setToolTip(tip + ("\nClick again for colour & size" if style else ""))
+            b.setIconSize(QSize(22, 22))
+            b.setMinimumSize(42, 38)
+            b.clicked.connect(lambda _=False, n=name: self._tool_clicked(n))
+            self.group.addButton(b)
+            tb.addWidget(b)
+            self.tool_buttons[name] = b
+            self._refresh_tool_icon(name)
+        tb.addWidget(self._spacer(vertical=True))
+        self.swatch = SwatchButton(self)
+        tb.addWidget(self.swatch)
+
+    def _build_statusbar(self) -> None:
+        sb = self.statusBar()
+        self.size_label = QLabel()
+        self.path_label = QLabel()
+        self.path_label.setStyleSheet("color:gray;")
+        self.zoom_label = QLabel("100%")
+        self.fit_btn = QToolButton()
+        self._set_icon(self.fit_btn, "zoomfit")
+        self.fit_btn.setAutoRaise(True)
+        self.fit_btn.setToolTip("Fit to window (Ctrl+0)")
+        self.fit_btn.clicked.connect(self.view.fit)
+        self.one_btn = QToolButton()
+        self._set_icon(self.one_btn, "zoom100")
+        self.one_btn.setAutoRaise(True)
+        self.one_btn.setToolTip("Actual size (Ctrl+1)")
+        self.one_btn.clicked.connect(lambda: self.view.set_zoom(1.0))
+        tray = QToolButton()
+        tray.setText("Recent captures")
+        tray.setCheckable(True)
+        tray.setAutoRaise(True)
+        tray.setToolTip("Show or hide the tray of recent captures")
+        tray.setChecked(self.settings.show_tray)
+        self.tray.setVisible(self.settings.show_tray)
+        tray.toggled.connect(self._toggle_tray)
+        sb.addWidget(self.path_label, 1)
+        sb.addPermanentWidget(tray)
+        for w in (self.size_label, self.fit_btn, self.one_btn, self.zoom_label):
+            sb.addPermanentWidget(w)
+        self._update_status()
+
+    def _build_shortcuts(self) -> None:
+        def sc(keys, slot):
+            a = QAction(self)
+            a.setShortcuts([QKeySequence(k) for k in keys])
+            a.triggered.connect(slot)
+            self.addAction(a)
+        sc(["Ctrl+Z"], self.do_undo)
+        sc(["Ctrl+Y", "Ctrl+Shift+Z"], self.do_redo)
+        sc(["Ctrl+S"], self.save)
+        sc(["Ctrl+Shift+S"], self.save_as)
+        sc(["Ctrl+0"], self.view.fit)
+        sc(["Ctrl+1"], lambda: self.view.set_zoom(1.0))
+        sc(["Ctrl+=", "Ctrl++"], lambda: self.view.zoom_by(1.25))
+        sc(["Ctrl+-"], lambda: self.view.zoom_by(0.8))
+        sc(["Ctrl+A"], self._select_all)
+        sc(["Ctrl+W"], self.close)
+        copy = QAction(self)
+        copy.setShortcut(QKeySequence("Ctrl+C"))
+        copy.setShortcutContext(Qt.WindowShortcut)
+        copy.triggered.connect(self._copy_shortcut)
+        self.addAction(copy)
+        paste = QAction(self)
+        paste.setShortcut(QKeySequence("Ctrl+V"))
+        paste.setShortcutContext(Qt.WindowShortcut)
+        paste.triggered.connect(self._paste_shortcut)
+        self.addAction(paste)
+
+    def update_hotkey_tips(self) -> None:
+        s = self.settings
+        for a, label, key in ((self.act_capture, "Capture a region or window", s.hotkey_capture),
+                              (self.act_scroll, "Scrolling capture", s.hotkey_scroll),
+                              (self.act_record, "Record a video of your screen", s.hotkey_video)):
+            a.setToolTip(f"{label} ({key})" if key else label)
+        self.empty.update_text(s)
+
+    def _toggle_tray(self, on: bool) -> None:
+        self.settings.show_tray = on
+        self.tray.setVisible(on)
+
+    def _initial_size(self) -> None:
+        screen = QGuiApplication.screenAt(self.cursor().pos()) or QGuiApplication.primaryScreen()
+        avail = screen.availableGeometry()
+        img = self.base_rect()
+        dpr = screen.devicePixelRatio()
+        w = min(int(avail.width() * 0.85), max(1100, int(img.width() / dpr) + 160))
+        h = min(int(avail.height() * 0.85), max(760, int(img.height() / dpr) + 300))
+        self.resize(w, h)
+        self.move(avail.center() - QPoint(w // 2, h // 2))
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        QTimer.singleShot(0, self.view.fit)
+
+    # ----------------------------------------------------------- theme
+    def set_theme(self, key: str) -> None:
+        self.settings.theme = key
+        theme.apply(key)
+        self.theme_actions[key].setChecked(True)
+
+    def changeEvent(self, e) -> None:
+        super().changeEvent(e)
+        if e.type() in (QEvent.PaletteChange, QEvent.StyleChange):
+            self._schedule_theme()
+
+    def _schedule_theme(self) -> None:
+        if not self._theme_pending:
+            self._theme_pending = True
+            QTimer.singleShot(0, self._refresh_theme)
+
+    def _refresh_theme(self) -> None:
+        """Icons are drawn in the palette's text colour, so redraw them for the new theme."""
+        self._theme_pending = False
+        for obj, name in self._icon_targets:
+            obj.setIcon(icons.icon(name))
+        for name in self.tool_buttons:
+            self._refresh_tool_icon(name)
+        for b, name in self.empty.buttons:
+            b.setIcon(icons.icon(name))
+        self.tray.apply_style()
+        self.view.update_background()
+        self.video.refresh_icons()
+        self.swatch.update()
+
+    # ----------------------------------------------------------- documents
+    def open_path(self, path: Path) -> bool:
+        if self.path is not None and path == self.path:
+            return True
+        if media.is_video(path):
+            if not self._settle():
+                self.tray.select_path(self.path)
+                return False
+            self._load_video(path)
+            return True
+        doc = document.load(path)
+        if doc is None:
+            QMessageBox.warning(self, "ScreenSnap", f"Could not open\n{path}")
+            self.tray.select_path(self.path)
+            return False
+        return self.open_doc(doc)
+
+    def open_doc(self, doc: Doc) -> bool:
+        """Switch to another capture, saving (or asking about) the current one first."""
+        if not self._settle():
+            self.tray.select_path(self.path)
+            return False
+        self._load(doc)
+        QTimer.singleShot(0, self.view.fit)
+        return True
+
+    def open_latest(self) -> None:
+        paths = self.tray.paths()
+        if paths:
+            self.open_path(paths[0])
+        else:
+            self._show_empty()
+
+    def _clear_document(self) -> None:
+        if self.view.tool == "crop":
+            self.cancel_crop()
+        self.scene.clearSelection()
+        self.undo.clear()
+        for it in self.annotations():
+            self.scene.removeItem(it)
+        self._loaded_items = []
+        self._z = 0
+        self._digest = None
+
+    def _set_mode(self, mode: str) -> None:
+        if mode != "video" and self.video.path is not None:
+            self.video.unload()
+        self.mode = mode
+        self.stack.setCurrentIndex(PAGES[mode])
+        image = mode == "image"
+        self.toolbox.setEnabled(image)
+        for a in (self.act_save, self.act_saveas):
+            a.setEnabled(image)
+        self.act_undo.setEnabled(image and self.undo.canUndo())
+        self.act_redo.setEnabled(image and self.undo.canRedo())
+        self.act_copy.setEnabled(mode != "empty")
+        self.act_copy.setToolTip("Copy with all annotations (Ctrl+C)" if image
+                                 else "Copy the video file (Ctrl+C)")
+        self.drag_btn.setEnabled(mode != "empty")
+        for w in (self.size_label, self.fit_btn, self.one_btn, self.zoom_label):
+            w.setVisible(image)
+
+    def _load(self, doc: Doc) -> None:
+        self._clear_document()
+        self.set_base_image(doc.base.convertToFormat(QImage.Format_RGB32))
+        # PySide does not keep scene items alive; undo commands hold the ones drawn here,
+        # this list holds the ones loaded from disk
+        for st in doc.items:
+            item = item_from_state(st, doc.images.get(st.get("image", "")))
+            if item is None:
+                continue
+            self._loaded_items.append(item)
+            self.scene.addItem(item)
+            z = st["z"]
+            if st["kind"] == "highlighter":
+                self._z = max(self._z, round((z + 500) * 1000))
+            elif st["kind"] != "blur":
+                self._z = max(self._z, int(z))
+            if hasattr(item, "start_editing"):
+                self.register_new_text(item, already_added=True)
+        self.path = doc.path
+        self._digest = doc.digest
+        self._set_mode("image")
+        self.undo.setClean()
+        self._after_switch()
+
+    def _load_video(self, path: Path) -> None:
+        self._clear_document()
+        self.path = path
+        self._set_mode("video")
+        self.video.load(path)
+        self._after_switch()
+
+    def _show_empty(self) -> None:
+        self._clear_document()
+        self.path = None
+        self._set_mode("empty")
+        self._after_switch()
+
+    def _after_switch(self) -> None:
+        self._update_title()
+        self._update_status()
+        self.tray.refresh()
+        self.tray.select_path(self.path)
+
+    def _settle(self) -> bool:
+        """Save or discard pending edits. Returns False if the user cancelled."""
+        if self.mode != "image":
+            return True
+        self.commit_text_edits()
+        if self.undo.isClean():
+            return True
+        if self.settings.autosave_edits and self.path is not None:
+            return self.save()
+        r = QMessageBox.question(self, "ScreenSnap", "Save changes to this capture?",
+                                 QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
+        return r == QMessageBox.Discard or (r == QMessageBox.Save and self.save())
+
+    def to_doc(self) -> Doc:
+        items, images = [], {}
+        for it in sorted(self.annotations(), key=lambda i: i.zValue()):
+            st = dict(it.get_state(), kind=it.kind)
+            if isinstance(it, ImageItem):
+                st["image"] = f"img{len(images)}.png"
+                images[st["image"]] = it.image
+            items.append(st)
+        return Doc(base=self.scene.base_image, path=self.path, items=items, images=images,
+                   digest=self._digest)
+
+    def file_renamed(self, old: Path, new: Path) -> None:
+        """Called just before the tray renames a file (and again to undo a failed rename)."""
+        if self.path != old:
+            return
+        if self.mode == "video":
+            self.video.unload()           # Windows can't rename a file the player holds
+        self.path = new
+        self._update_title()
+        self._update_status()
+
+        def reselect() -> None:
+            if self.path != new or not new.exists():
+                return
+            if self.mode == "video":
+                self.video.load(new)
+            self.tray.select_path(new)
+        QTimer.singleShot(0, reselect)
+
+    def files_deleted(self, paths: list[Path]) -> None:
+        """Called just before the tray moves files to the recycle bin."""
+        if self.path not in paths:
+            return
+        # the open capture is going away: move on to the next one
+        if self.mode == "video":
+            self.video.unload()
+        self.undo.clear()
+        self.path = None
+        rest = [p for p in self.tray.paths() if p not in paths]
+        if rest:
+            self.open_path(rest[0])
+        else:
+            self._show_empty()
+
+    def _exported(self, out: Path) -> None:
+        self.statusBar().showMessage(f"Exported {out.name}  ·  {out.parent}", 8000)
+        show_in_folder(out)
+
+    def open_folder(self) -> None:
+        folder = self.settings.save_dir
+        folder.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+    # ----------------------------------------------------------- insert images
+    def insert_image(self, img: QImage, center: QPointF | None = None) -> None:
+        """Place a picture on the capture as a movable, resizable object."""
+        if img.isNull() or self.mode != "image":
+            return
+        img = img.convertToFormat(QImage.Format_ARGB32)
+        img.setDevicePixelRatio(1.0)
+        base = QRectF(self.base_rect())
+        w, h = float(img.width()), float(img.height())
+        scale = min(1.0, base.width() * 0.6 / w, base.height() * 0.6 / h)
+        w, h = max(4.0, w * scale), max(4.0, h * scale)
+        c = center if center is not None else base.center()
+        rect = QRectF(c.x() - w / 2, c.y() - h / 2, w, h)
+        self.commit_text_edits()
+        if self.view.tool == "crop":
+            self.cancel_crop()
+        item = ImageItem(img, rect)
+        item.setZValue(self.next_z("image"))
+        self.scene.addItem(item)
+        self.push(AddCommand(self.scene, [item], "Insert image"))
+        self.scene.clearSelection()
+        item.setSelected(True)
+        self.select_tool("select")
+        self.view.setFocus()
+
+    def _insert_file(self, path: Path) -> None:
+        if self.mode != "image":
+            self.statusBar().showMessage("Open a screenshot first to insert an image into it", 3000)
+            return
+        img = QImage(str(path))
+        if img.isNull():
+            QMessageBox.warning(self, "ScreenSnap", f"Could not open\n{path}")
+            return
+        self.insert_image(img)
+
+    def _paste_shortcut(self) -> None:
+        if self.mode != "image":
+            return
+        focus = self.scene.focusItem()
+        if focus is not None and hasattr(focus, "textCursor") and \
+                focus.textInteractionFlags() & Qt.TextEditorInteraction:
+            focus.textCursor().insertText(QApplication.clipboard().text())
+            return
+        mime = QApplication.clipboard().mimeData()
+        img = CanvasView._dropped_image(mime) if mime is not None else None
+        if img is None:
+            self.statusBar().showMessage("The clipboard has no image to paste", 2500)
+            return
+        self.insert_image(img)
+
+    # ----------------------------------------------------------- tools & styles
+    def _tool_clicked(self, name: str) -> None:
+        if name == self.view.tool and TOOL_INFO[name][2]:
+            self.show_style_popup(name)
+            return
+        self._set_tool(name)
+
+    def select_tool(self, name: str) -> None:
+        self.tool_buttons[name].setChecked(True)
+        self._set_tool(name)
+
+    def _set_tool(self, name: str) -> None:
+        if self.view.tool != "crop":
+            self._prev_tool = self.view.tool
+        self.tool_buttons[name].setChecked(True)
+        self.view.set_tool(name)
+        cropping = name == "crop"
+        for a in (self.crop_sep, self.act_crop_ok, self.act_crop_cancel):
+            a.setVisible(cropping)
+        if cropping:
+            self.statusBar().showMessage("Drag the edges inward to crop, or outward to make "
+                                         "the canvas larger. Enter applies, Esc cancels.", 8000)
+        self.swatch.update()
+        self.view.setFocus()
+
+    def current_style(self) -> tuple[QColor, int] | None:
+        return self._styles.get(self.view.tool)
+
+    def show_style_popup(self, name: str, anchor: QWidget | None = None) -> None:
+        if name not in self._styles:
+            return
+        color, size = self._styles[name]
+        popup = StylePopup(self, name, color, size, lambda c, s: self._style_changed(name, c, s))
+        btn = anchor or self.tool_buttons[name]
+        popup.adjustSize()
+        pos = btn.mapToGlobal(QPoint(btn.width() + 6, 0))
+        avail = (btn.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+        pos.setY(min(pos.y(), avail.bottom() - popup.height() - 4))
+        popup.move(pos)
+        popup.show()
+
+    def _style_changed(self, tool: str, color: QColor, size: int) -> None:
+        self._styles[tool] = (QColor(color), size)
+        self.settings.set_tool_style(tool, color.name(), size)
+        self._refresh_tool_icon(tool)
+        self.swatch.update()
+        targets = [it for it in self.scene.selectedItems()
+                   if getattr(it, "is_annotation", False) and it.kind == tool]
+        if targets:
+            old = [it.get_state() for it in targets]
+            for it in targets:
+                it.set_style(color, size)
+            self.push(StateCommand(targets, old, [it.get_state() for it in targets], "Style"))
+
+    def _refresh_tool_icon(self, name: str) -> None:
+        underline = self._styles[name][0] if name in self._styles and name != "blur" else None
+        self.tool_buttons[name].setIcon(icons.icon(name, underline=underline))
+
+    # ----------------------------------------------------------- canvas API
+    def tool_style(self, tool: str) -> tuple[QColor, int]:
+        return self._styles[tool]
+
+    def next_z(self, tool: str) -> float:
+        self._z += 1
+        return -500 + self._z * 0.001 if tool == "highlighter" else float(self._z)
+
+    def next_step_number(self) -> int:
+        nums = [it.number for it in self.scene.items() if isinstance(it, StepItem)]
+        return max(nums, default=0) + 1
+
+    def push(self, cmd) -> None:
+        self.undo.push(cmd)
+
+    def base_rect(self):
+        return self.scene.base_image.rect()
+
+    def set_base_image(self, img: QImage) -> None:
+        img.setDevicePixelRatio(1.0)    # one scene unit = one image pixel
+        self.scene.base_image = img
+        self.bg_item.setPixmap(QPixmap.fromImage(img))
+        self.scene.setSceneRect(QRectF(img.rect()))
+        if hasattr(self, "size_label"):
+            self._update_status()
+        self.scene.update()
+
+    def annotations(self) -> list:
+        return [it for it in self.scene.items()
+                if it.parentItem() is None and getattr(it, "is_annotation", False)]
+
+    def shift_annotations(self, offset: QPointF) -> None:
+        for it in self.annotations():
+            it.moveBy(offset.x(), offset.y())
+
+    def register_new_text(self, item, already_added: bool = False) -> None:
+        item.on_edit_finished = self._text_edit_finished
+        item._pending_add = not already_added
+
+    def _text_edit_finished(self, item, before: dict | None) -> None:
+        if item.scene() is None:
+            return
+        after = item.get_state()
+        pending = getattr(item, "_pending_add", False)
+        item._pending_add = False
+        if item.kind == "text" and not after["text"].strip():
+            if pending:
+                self.scene.removeItem(item)
+            else:
+                self.push(RemoveCommand(self.scene, [item], "Delete text"))
+            return
+        if pending:
+            self.push(AddCommand(self.scene, [item], "Add text"))
+        elif before is not None and before != after:
+            self.push(StateCommand([item], [before], [after], "Edit text"))
+
+    def commit_text_edits(self) -> None:
+        for it in self.annotations():
+            if hasattr(it, "is_editing") and it.is_editing():
+                it.stop_editing()
+        focus = self.scene.focusItem()
+        if focus is not None:
+            focus.clearFocus()
+
+    def delete_selected(self) -> None:
+        sel = [it for it in self.scene.selectedItems() if getattr(it, "is_annotation", False)]
+        if sel:
+            self.push(RemoveCommand(self.scene, sel))
+
+    def _select_all(self) -> None:
+        for it in self.annotations():
+            it.setSelected(True)
+
+    # ----------------------------------------------------------- crop
+    def apply_crop(self) -> None:
+        r = self.view.crop_rect
+        img = self.scene.base_image
+        if r is not None:
+            rect = r.toAlignedRect()
+            if rect.width() >= 2 and rect.height() >= 2 and rect != img.rect():
+                if img.rect().contains(rect):
+                    new = img.copy(rect)
+                else:
+                    # the frame reaches past the screenshot: enlarge the canvas
+                    new = QImage(rect.size(), QImage.Format_RGB32)
+                    new.fill(EXPAND_FILL)
+                    p = QPainter(new)
+                    p.drawImage(-rect.x(), -rect.y(), img)
+                    p.end()
+                self.push(CropCommand(self, img, new, QPointF(rect.topLeft())))
+        self._leave_crop()
+
+    def cancel_crop(self) -> None:
+        self._leave_crop()
+
+    def _leave_crop(self) -> None:
+        self.select_tool(self._prev_tool if self._prev_tool != "crop" else "select")
+        QTimer.singleShot(0, self.view.fit)
+
+    # ----------------------------------------------------------- undo
+    def do_undo(self) -> None:
+        if self.mode == "image":
+            self.commit_text_edits()
+            self.undo.undo()
+
+    def do_redo(self) -> None:
+        if self.mode == "image":
+            self.commit_text_edits()
+            self.undo.redo()
+
+    # ----------------------------------------------------------- output
+    def render_image(self) -> QImage:
+        self.commit_text_edits()
+        selected = self.scene.selectedItems()
+        self.scene.clearSelection()
+        base = self.scene.base_image
+        out = QImage(base.size(), QImage.Format_ARGB32)
+        out.fill(Qt.transparent)
+        p = QPainter(out)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
+        src = QRectF(base.rect())
+        self.scene.render(p, src, src)
+        p.end()
+        for it in selected:
+            it.setSelected(True)
+        return out.convertToFormat(QImage.Format_RGB32)
+
+    def _copy_shortcut(self) -> None:
+        focus = self.scene.focusItem()
+        if self.mode == "image" and focus is not None and hasattr(focus, "textCursor") \
+                and focus.textCursor().hasSelection():
+            QApplication.clipboard().setText(focus.textCursor().selectedText())
+            return
+        self.copy_to_clipboard()
+
+    def copy_to_clipboard(self) -> None:
+        if self.mode == "video" and self.path is not None:
+            copy_file_to_clipboard(self.path)
+            self.statusBar().showMessage("Video file copied – paste it into a chat, mail or "
+                                         "Explorer", 3000)
+        elif self.mode == "image":
+            QApplication.clipboard().setImage(self.render_image())
+            self.statusBar().showMessage("Copied to clipboard", 2000)
+
+    def save(self) -> bool:
+        if self.mode != "image":
+            return False
+        if self.path is None:
+            return self.save_as()
+        return self._write(self.path)
+
+    def save_as(self) -> bool:
+        if self.mode != "image":
+            return False
+        start = str(self.path or (self.settings.save_dir / "Snap.png"))
+        name, _ = QFileDialog.getSaveFileName(self, "Save image as", start, "PNG image (*.png)")
+        if not name:
+            return False
+        path = Path(name)
+        if path.suffix.lower() != ".png":
+            path = path.with_suffix(".png")
+        return self._write(path)
+
+    def _write(self, path: Path) -> bool:
+        flat = self.render_image()
+        try:
+            digest = document.save(path, flat, self.to_doc())
+        except OSError as err:
+            QMessageBox.warning(self, "ScreenSnap", f"Could not save\n{path}\n\n{err}")
+            return False
+        if path == self.path and self._digest not in (None, digest):
+            document.forget(self._digest)    # the old version of this file is gone
+        self.path = path
+        self._digest = digest
+        self.undo.setClean()
+        self._update_title()
+        self._update_status()
+        self.statusBar().showMessage(f"Saved {path.name}", 2500)
+        self.saved.emit(path)
+        self.tray.refresh()
+        self.tray.select_path(path)
+        return True
+
+    def ensure_saved(self) -> Path | None:
+        if self.mode == "video":
+            return self.path
+        if self.path is None or not self.undo.isClean():
+            if not self.save():
+                return None
+        return self.path
+
+    def _update_title(self) -> None:
+        if self.mode == "empty":
+            self.setWindowTitle("ScreenSnap")
+            return
+        name = self.path.name if self.path else "Untitled"
+        dirty = "" if self.mode != "image" or self.undo.isClean() else " •"
+        self.setWindowTitle(f"{name}{dirty} – ScreenSnap")
+
+    def _update_status(self) -> None:
+        img = self.scene.base_image
+        self.size_label.setText(f"{img.width()} × {img.height()} px")
+        if self.mode == "empty":
+            self.path_label.setText("")
+        else:
+            self.path_label.setText(str(self.path) if self.path else "Not saved yet")
+
+    def closeEvent(self, e) -> None:
+        if not self._settle():
+            e.ignore()
+            return
+        self.video.unload()
+        super().closeEvent(e)

@@ -1,0 +1,342 @@
+"""Video page of the editor: play a recording, trim it, export it as MP4 or GIF."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QPointF, QProcess, QRectF, QSize, Qt, QUrl, Signal
+from PySide6.QtGui import QPainter, QPalette, QPen
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel, QMessageBox,
+                               QProgressDialog, QPushButton, QSizePolicy, QToolButton,
+                               QVBoxLayout, QWidget)
+
+try:
+    from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+    from PySide6.QtMultimediaWidgets import QVideoWidget
+    HAVE_PLAYER = True
+except ImportError:          # PySide6-Addons missing: export still works, no preview
+    HAVE_PLAYER = False
+
+from .. import icons, media
+
+GIF_WIDTHS = [("Original size", 0), ("1280 px wide", 1280), ("960 px wide", 960),
+              ("800 px wide", 800), ("640 px wide", 640), ("480 px wide", 480)]
+GIF_FPS = [10, 15, 20, 25]
+
+
+def fmt(ms: int, tenths: bool = False) -> str:
+    s, rest = divmod(max(0, ms), 1000)
+    out = f"{s // 60:02d}:{s % 60:02d}"
+    return out + f".{rest // 100}" if tenths else out
+
+
+class Timeline(QWidget):
+    """Track with a playhead and two trim handles. Drag the handles to trim, click to seek."""
+    seek = Signal(int)
+    trim_changed = Signal(int, int)
+    PAD = 10
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.duration = 0
+        self.position = 0
+        self.trim_in = 0
+        self.trim_out = 0
+        self._drag: str | None = None
+        self.setMinimumHeight(40)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("Click to jump · drag the bars at the ends to trim")
+
+    def set_duration(self, ms: int) -> None:
+        self.duration = max(0, ms)
+        self.trim_in, self.trim_out = 0, self.duration
+        self.update()
+
+    def set_position(self, ms: int) -> None:
+        self.position = ms
+        self.update()
+
+    def _x(self, ms: int) -> float:
+        w = self.width() - 2 * self.PAD
+        return self.PAD + (w * ms / self.duration if self.duration else 0)
+
+    def _ms(self, x: float) -> int:
+        w = max(1, self.width() - 2 * self.PAD)
+        return int(min(max((x - self.PAD) / w, 0.0), 1.0) * self.duration)
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        pal = self.palette()
+        mid = self.height() / 2
+        track = QRectF(self.PAD, mid - 5, self.width() - 2 * self.PAD, 10)
+        p.setPen(Qt.NoPen)
+        p.setBrush(pal.color(QPalette.Mid))
+        p.drawRoundedRect(track, 5, 5)
+        if self.duration:
+            hi = pal.color(QPalette.Highlight)
+            sel = QRectF(QPointF(self._x(self.trim_in), track.top()),
+                         QPointF(self._x(self.trim_out), track.bottom()))
+            p.setBrush(hi)
+            p.drawRect(sel)
+            for ms in (self.trim_in, self.trim_out):
+                x = self._x(ms)
+                p.setBrush(hi.darker(130))
+                p.drawRoundedRect(QRectF(x - 4, mid - 14, 8, 28), 3, 3)
+            x = self._x(self.position)
+            p.setPen(QPen(pal.color(QPalette.WindowText), 2))
+            p.drawLine(QPointF(x, mid - 17), QPointF(x, mid + 17))
+
+    def mousePressEvent(self, e) -> None:
+        if not self.duration:
+            return
+        x = e.position().x()
+        if abs(x - self._x(self.trim_in)) <= 8:
+            self._drag = "in"
+        elif abs(x - self._x(self.trim_out)) <= 8:
+            self._drag = "out"
+        else:
+            self._drag = "seek"
+        self.mouseMoveEvent(e)
+
+    def mouseMoveEvent(self, e) -> None:
+        if self._drag is None:
+            return
+        ms = self._ms(e.position().x())
+        if self._drag == "in":
+            self.trim_in = min(ms, self.trim_out - 100)
+            self.seek.emit(self.trim_in)
+            self.trim_changed.emit(self.trim_in, self.trim_out)
+        elif self._drag == "out":
+            self.trim_out = max(ms, self.trim_in + 100)
+            self.seek.emit(self.trim_out)
+            self.trim_changed.emit(self.trim_in, self.trim_out)
+        else:
+            self.seek.emit(ms)
+        self.update()
+
+    def mouseReleaseEvent(self, _e) -> None:
+        self._drag = None
+
+
+class VideoPage(QWidget):
+    exported = Signal(Path)
+
+    def __init__(self, editor) -> None:
+        super().__init__()
+        self.editor = editor
+        self.path: Path | None = None
+        self._primed = False
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 16, 16, 10)
+        lay.setSpacing(10)
+
+        if HAVE_PLAYER:
+            self.player = QMediaPlayer(self)
+            self.audio = QAudioOutput(self)
+            self.player.setAudioOutput(self.audio)
+            self.screen = QVideoWidget()
+            self.screen.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+            self.player.setVideoOutput(self.screen)
+            self.player.durationChanged.connect(self._duration)
+            self.player.positionChanged.connect(self._position)
+            self.player.playbackStateChanged.connect(self._state)
+            self.player.mediaStatusChanged.connect(self._status)
+            lay.addWidget(self.screen, 1)
+        else:
+            self.player = None
+            note = QLabel("Install PySide6-Addons to preview videos here.\n"
+                          "Trimming and exporting still work.")
+            note.setAlignment(Qt.AlignCenter)
+            lay.addWidget(note, 1)
+
+        row = QHBoxLayout()
+        self.play = QToolButton()
+        self.play.setIconSize(QSize(22, 22))
+        self.play.setAutoRaise(True)
+        self.play.setToolTip("Play / pause (Space)")
+        self.play.clicked.connect(self.toggle_play)
+        self.timeline = Timeline()
+        self.timeline.seek.connect(self._seek)
+        self.timeline.trim_changed.connect(self._trimmed)
+        self.time = QLabel("00:00 / 00:00")
+        self.time.setMinimumWidth(100)
+        row.addWidget(self.play)
+        row.addWidget(self.timeline, 1)
+        row.addWidget(self.time)
+        lay.addLayout(row)
+
+        row2 = QHBoxLayout()
+        self.trim_label = QLabel()
+        self.trim_label.setStyleSheet("color:gray;")
+        reset = QPushButton("Reset trim")
+        reset.clicked.connect(self._reset_trim)
+        row2.addWidget(self.trim_label)
+        row2.addWidget(reset)
+        row2.addStretch(1)
+        self.gif_fps = QComboBox()
+        for f in GIF_FPS:
+            self.gif_fps.addItem(f"{f} fps", f)
+        self.gif_fps.setCurrentIndex(1)
+        self.gif_width = QComboBox()
+        for label, w in GIF_WIDTHS:
+            self.gif_width.addItem(label, w)
+        self.gif_width.setCurrentIndex(3)
+        self.gif_width.setToolTip("GIFs get big quickly; a smaller width keeps them light")
+        self.mp4_btn = QPushButton("Export MP4…")
+        self.gif_btn = QPushButton("Export GIF…")
+        self.mp4_btn.clicked.connect(lambda: self.export("mp4"))
+        self.gif_btn.clicked.connect(lambda: self.export("gif"))
+        row2.addWidget(QLabel("GIF:"))
+        row2.addWidget(self.gif_fps)
+        row2.addWidget(self.gif_width)
+        row2.addSpacing(12)
+        row2.addWidget(self.mp4_btn)
+        row2.addWidget(self.gif_btn)
+        lay.addLayout(row2)
+        self.refresh_icons()
+        self._trimmed(0, 0)
+
+    def refresh_icons(self) -> None:
+        playing = self.player is not None and \
+            self.player.playbackState() == QMediaPlayer.PlayingState
+        self.play.setIcon(icons.icon("pause" if playing else "play"))
+        self.mp4_btn.setIcon(icons.icon("export"))
+        self.gif_btn.setIcon(icons.icon("export"))
+
+    # ------------------------------------------------------------ loading
+    def load(self, path: Path) -> None:
+        self.path = path
+        self._primed = False
+        self.timeline.set_duration(0)
+        self.timeline.set_position(0)
+        if self.player is not None:      # without a player, exports cover the whole video
+            self.player.setSource(QUrl.fromLocalFile(str(path)))
+
+    def unload(self) -> None:
+        """Release the file (Windows keeps it locked while the player has it open)."""
+        if self.player is not None:
+            self.player.stop()
+            self.player.setSource(QUrl())
+        self.path = None
+
+    # ------------------------------------------------------------ playback
+    def toggle_play(self) -> None:
+        if self.player is None or self.path is None:
+            return
+        if self.player.playbackState() == QMediaPlayer.PlayingState:
+            self.player.pause()
+            return
+        tl = self.timeline
+        if not tl.trim_in <= self.player.position() < tl.trim_out - 50:
+            self.player.setPosition(tl.trim_in)
+        self.player.play()
+
+    def _duration(self, ms: int) -> None:
+        self.timeline.set_duration(ms)
+        self._trimmed(0, ms)
+        self._position(self.player.position())
+
+    def _position(self, ms: int) -> None:
+        self.timeline.set_position(ms)
+        self.time.setText(f"{fmt(ms)} / {fmt(self.timeline.duration)}")
+        if self.player.playbackState() == QMediaPlayer.PlayingState and \
+                ms >= self.timeline.trim_out and self.timeline.trim_out < self.timeline.duration:
+            self.player.pause()             # play only the trimmed part
+
+    def _state(self, _s) -> None:
+        self.refresh_icons()
+
+    def _status(self, status) -> None:
+        if status == QMediaPlayer.LoadedMedia and not self._primed:
+            # show the first frame instead of a black box (once: this re-emits LoadedMedia)
+            self._primed = True
+            self.player.play()
+            self.player.pause()
+            self.player.setPosition(0)
+
+    def _seek(self, ms: int) -> None:
+        if self.player is not None:
+            self.player.setPosition(ms)
+
+    def _trimmed(self, a: int, b: int) -> None:
+        if self.timeline.duration and (a > 0 or b < self.timeline.duration):
+            self.trim_label.setText(f"Trimmed to {fmt(a, True)} – {fmt(b, True)}  "
+                                    f"({fmt(b - a, True)})")
+        else:
+            self.trim_label.setText("Drag the bars at the ends of the timeline to trim")
+
+    def _reset_trim(self) -> None:
+        self.timeline.set_duration(self.timeline.duration)
+        self._trimmed(0, self.timeline.duration)
+
+    # ------------------------------------------------------------ export
+    def export(self, kind: str) -> None:
+        if self.path is None:
+            return
+        ffmpeg = media.find_ffmpeg(self.editor.settings.ffmpeg_path)
+        if not ffmpeg:
+            QMessageBox.information(self, "ScreenSnap", media.INSTALL_HINT)
+            return
+        suffix = ".gif" if kind == "gif" else ".mp4"
+        default = self.path.with_name(self.path.stem + ("" if kind == "gif" else "_export")
+                                      + suffix)
+        name, _ = QFileDialog.getSaveFileName(
+            self, f"Export {kind.upper()}", str(default),
+            "GIF animation (*.gif)" if kind == "gif" else "MP4 video (*.mp4)")
+        if not name:
+            return
+        out = Path(name)
+        if out.suffix.lower() != suffix:
+            out = out.with_suffix(suffix)
+        if out.resolve() == self.path.resolve():
+            QMessageBox.warning(self, "ScreenSnap", "Choose a different file than the recording.")
+            return
+        tl = self.timeline
+        start = tl.trim_in
+        end = tl.trim_out if tl.duration else 24 * 3600 * 1000
+        if kind == "gif":
+            args = media.export_gif_args(ffmpeg, self.path, out, start, end,
+                                         fps=self.gif_fps.currentData(),
+                                         width=self.gif_width.currentData())
+        else:
+            args = media.export_mp4_args(ffmpeg, self.path, out, start, end)
+        if self.player is not None:
+            self.player.pause()
+        self._run(args, out, end - start if tl.duration else 0)
+
+    def _run(self, args: list[str], out: Path, length_ms: int) -> None:
+        dlg = QProgressDialog(f"Exporting {out.name}…", "Cancel", 0, 1000, self)
+        dlg.setWindowTitle("ScreenSnap")
+        dlg.setWindowModality(Qt.WindowModal)
+        dlg.setMinimumDuration(0)
+        dlg.setValue(0)
+        proc = QProcess(self)
+        err = bytearray()
+
+        def progress() -> None:
+            for line in bytes(proc.readAllStandardOutput()).decode(errors="ignore").splitlines():
+                if line.startswith("out_time_us=") and length_ms:
+                    try:
+                        us = int(line.split("=", 1)[1])
+                    except ValueError:
+                        continue
+                    dlg.setValue(min(999, int(us / 1000 / length_ms * 1000)))
+
+        def done(code: int, _status) -> None:
+            dlg.reset()
+            if dlg.wasCanceled():
+                out.unlink(missing_ok=True)
+                return
+            if code == 0 and out.exists():
+                self.exported.emit(out)
+            else:
+                QMessageBox.warning(self, "ScreenSnap", "Export failed:\n\n"
+                                    + bytes(err).decode(errors="replace")[-1500:])
+
+        proc.readyReadStandardOutput.connect(progress)
+        proc.readyReadStandardError.connect(lambda: err.extend(bytes(proc.readAllStandardError())))
+        proc.finished.connect(done)
+        dlg.canceled.connect(proc.kill)
+        proc.start(args[0], args[1:])
+        self._export_proc = proc       # keep alive

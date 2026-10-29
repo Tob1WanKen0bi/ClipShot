@@ -1,0 +1,108 @@
+# ScreenSnap
+
+A SnagIt-style screenshot and screen-recording tool with a Windows Snipping Tool-style editor.
+Screenshots are saved as PNG and recordings as MP4, which you can export as MP4 or GIF.
+Built with Python and Qt (PySide6). It runs on Windows 11 (first priority) and on Linux.
+
+## Run
+
+```bat
+run.bat            :: Windows, from source (creates .venv on first start)
+build.bat          :: builds a standalone dist\ScreenSnap\ScreenSnap.exe
+```
+```sh
+./run.sh           # Linux
+```
+
+Starting ScreenSnap opens the editor with your newest capture. It keeps running in the system
+tray when you close the editor, so the hotkeys keep working. Left-click the tray icon to
+capture; middle- or double-click it to open the editor again.
+
+Video recording and export need **ffmpeg**. On Windows install it once with
+`winget install Gyan.FFmpeg`; ScreenSnap finds it automatically (or set its path in Settings).
+
+## Capturing
+
+| Hotkey (default) | What happens |
+|---|---|
+| `Print` | Freezes the screen. **Drag** to select a region, or **click** to capture the highlighted window. Use the **mouse wheel** to switch between the window and smaller UI elements inside it. A magnifier shows pixel coordinates and colours. Press `Esc` or right-click to cancel. |
+| `Ctrl+Print` | Scrolling capture: select the scrollable area (or click a window). ScreenSnap scrolls it automatically and stitches the frames into one tall PNG. Turn off **Auto-scroll** to scroll yourself. Click **Done** to finish. |
+| `Shift+Print` | Record a video: drag an area, click a window, or press `Enter` for the whole screen. Tick **Microphone** to record sound, then click **Record**. Press **Stop** (or the hotkey again) to finish, or **Discard** to throw it away. The frame and the bar are not recorded. |
+
+The same three buttons sit at the top of the editor. The editor hides itself while you capture.
+
+> **Windows 11 note:** Windows uses the Print key for its own Snipping Tool by default. To use it
+> for ScreenSnap, turn off *Settings › Accessibility › Keyboard › Use the Print screen key to open
+> screen capture*. You can also choose different hotkeys in ScreenSnap's settings.
+
+Each capture is saved immediately to `Pictures\ScreenSnap` (you can change this in Settings),
+copied to the clipboard, and opened in the editor.
+
+## Editor
+
+Like SnagIt, there is one editor window:
+
+- **Top bar:** capture, scrolling capture and record video; undo and redo; copy, save, save as
+  and drag out; the captures folder, settings, and the light/dark theme switch.
+- **Left bar:** the drawing tools, like Photoshop. The chip at the bottom shows the current
+  tool's colour and size; click it, or click the active tool again, to change them.
+- **Recent captures tray** along the bottom: every screenshot and recording in your save folder.
+  Click one to switch to it; your edits to the current capture are saved first. Right-click to
+  copy, rename or delete it, or to insert it into the open capture.
+
+Every capture stays editable: arrows, text, strokes and the rest come back as separate objects
+you can move, restyle or delete.
+
+| Tool | Key | Notes |
+|---|---|---|
+| Select | V | Move, resize (drag the handles), delete with `Del`, nudge with the arrow keys |
+| Ballpoint pen | P | Smoothed freehand ink. With a pen or tablet, pressure sets the line width, like Windows Ink. The pen's eraser end erases. |
+| Highlighter | H | Translucent; always drawn under the ink |
+| Eraser | E | Removes whole strokes or shapes, like the Snipping Tool |
+| Arrow / Line | A / L | `Shift` snaps to 45° |
+| Rectangle / Ellipse | R / O | `Shift` gives a square or circle |
+| Text | T | Click and type; double-click existing text to edit it |
+| Callout | K | Drag out a speech bubble, then drag its tail handle |
+| Step | N | Numbered circles that count up automatically |
+| Pixelate | B | Hides sensitive areas |
+| Crop | C | Drag the edges inward to crop, or **outward to enlarge the canvas** (the new area is white). `Enter` applies, `Esc` cancels |
+
+Other controls:
+
+- **Editing:** `Ctrl+Z` / `Ctrl+Y` undo and redo. `Ctrl+C` copies the image with all its
+  annotations, and `Ctrl+S` saves it.
+- **Combining images:** drag a capture from the tray (or an image file from Explorer) onto the
+  canvas, or paste one with `Ctrl+V`. It becomes an object you can move and resize. The corners
+  keep the aspect ratio; hold `Shift` to stretch.
+- **Zoom and pan:** `Ctrl+wheel` zooms. Hold `Space` and drag, or drag with the middle mouse button, to pan.
+- **Drag out:** the ✥ button lets you drag the capture straight into chat, email or Explorer.
+- **Auto-save:** edits are written back to the PNG automatically when you close the editor or
+  switch to another capture. You can turn this off in Settings.
+- **Theme:** the half-filled circle in the top bar switches between light, dark, and following
+  Windows.
+
+### Videos
+
+Opening a recording shows a player instead of the drawing tools. Drag the bars at the ends of
+the timeline to trim, then **Export MP4…** or **Export GIF…**. For GIFs, pick the frame rate and
+width next to the buttons; GIFs get large quickly, so 800 px or less is a good start. The
+recording itself stays untouched, so you can export it again with different settings.
+`Ctrl+C` copies the video file, ready to paste into a chat, an email or Explorer.
+
+### How captures stay editable
+
+Every file is a normal, flattened PNG, so it is safe to share: nothing that was pixelated or
+covered can be recovered from it. The editable layers are kept privately in
+`%LOCALAPPDATA%\ScreenSnap\ScreenSnap\edits` (`~/.local/share/ScreenSnap/ScreenSnap/edits` on
+Linux). They are matched to the PNG by its contents, so renaming or moving the file keeps it
+editable. If another program changes the PNG, it opens as a flat image.
+
+## Linux
+
+- **X11:** fully supported, including recording (`ffmpeg` with x11grab; sound via PulseAudio).
+- **Wayland:** grabbing falls back to `grim`, `gnome-screenshot` or `spectacle`. Window detection
+  is Windows-only, and recording needs an X11 session.
+- **Global hotkeys:** Linux has no global hotkey API, so bind desktop shortcuts to
+  `run.sh --capture`, `run.sh --scroll` and `run.sh --video`. A running instance picks the
+  command up.
+- **Auto-scroll** needs `xdotool`. Without it, scroll manually during a scrolling capture.

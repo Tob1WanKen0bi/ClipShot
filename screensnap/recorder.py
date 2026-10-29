@@ -1,0 +1,248 @@
+"""Screen recording: a frame around the chosen area, a small control bar, and ffmpeg.
+
+ffmpeg writes the recording straight to the save folder as MP4. Stopping sends it "q" so
+it finishes the file properly. The frame and the bar are excluded from screen capture on
+Windows, so they never show up in the video.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QElapsedTimer, QObject, QProcess, QRect, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QWidget
+
+from . import media, platform_win
+from .capture import ScreenShot
+
+READY, RECORDING, STOPPING = "ready", "recording", "stopping"
+
+
+class _Frame(QWidget):
+    """Frame drawn just outside the recorded area; transparent to the mouse."""
+
+    def __init__(self, rect: QRect) -> None:
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+                         | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setGeometry(rect.adjusted(-4, -4, 4, 4))
+        self.recording = False
+
+    def set_recording(self, on: bool) -> None:
+        self.recording = on
+        self.update()
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        if self.recording:
+            p.setPen(QPen(QColor("#e81123"), 3))
+        else:
+            p.setPen(QPen(QColor("#ff7a1a"), 3, Qt.DashLine))
+        p.drawRect(self.rect().adjusted(1, 1, -2, -2))
+
+
+class _Bar(QWidget):
+    def __init__(self, session: "RecordSession", mic_available: bool, mic_on: bool) -> None:
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setStyleSheet(
+            "QWidget{background:#202020;color:white;font:10pt 'Segoe UI';}"
+            "QPushButton{background:#3a3a3a;border:none;padding:6px 14px;border-radius:4px;}"
+            "QPushButton:hover{background:#505050;}"
+            "QPushButton#rec{background:#c42b1c;font-weight:600;}"
+            "QPushButton#rec:hover{background:#d83b2b;}"
+            "QCheckBox:disabled{color:#888;}"
+            "QCheckBox::indicator{width:14px;height:14px;border:1px solid #9a9a9a;"
+            "border-radius:3px;background:#2b2b2b;}"
+            "QCheckBox::indicator:checked{background:#0067c0;border-color:#4ea3ff;}"
+            "QCheckBox::indicator:disabled{border-color:#555;}")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(10, 6, 10, 6)
+        self.size_label = QLabel(f"{session.w} × {session.h}")
+        self.size_label.setStyleSheet("color:#bbb;")
+        self.time = QLabel("00:00")
+        self.time.setStyleSheet("font:600 11pt 'Segoe UI';")
+        self.time.setMinimumWidth(52)
+        self.time.hide()
+        self.mic = QCheckBox("Microphone")
+        self.mic.setEnabled(mic_available)
+        self.mic.setChecked(mic_on and mic_available)
+        self.mic.setToolTip("Record sound from your microphone" if mic_available
+                            else "No microphone found")
+        self.rec = QPushButton("●  Record")
+        self.rec.setObjectName("rec")
+        self.rec.clicked.connect(session.toggle)
+        self.cancel = QPushButton("Cancel")
+        self.cancel.clicked.connect(session.discard)
+        self.mic_on = QLabel("Mic on")
+        self.mic_on.setStyleSheet("color:#4ea3ff;")
+        self.mic_on.hide()
+        for w in (self.size_label, self.time, self.mic, self.mic_on, self.rec, self.cancel):
+            lay.addWidget(w)
+
+    def set_recording(self) -> None:
+        self.size_label.hide()
+        self.mic_on.setVisible(self.mic.isChecked())
+        self.mic.hide()
+        self.time.show()
+        self.rec.setText("■  Stop")
+        self.cancel.setText("Discard")
+
+    def keyPressEvent(self, e) -> None:
+        if e.key() == Qt.Key_Escape:
+            self.cancel.click()
+        elif e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self.rec.click()
+        else:
+            super().keyPressEvent(e)
+
+
+class RecordSession(QObject):
+    """Ready -> recording -> stopping. Emits finished(Path), cancelled() or failed(str)."""
+    finished = Signal(Path)
+    cancelled = Signal()
+    failed = Signal(str)
+
+    def __init__(self, shot: ScreenShot, local_rect: QRect, settings, ffmpeg: str,
+                 parent=None) -> None:
+        super().__init__(parent)
+        self.settings = settings
+        self.ffmpeg = ffmpeg
+        d = shot.dpr
+        x1, y1 = round(local_rect.left() * d), round(local_rect.top() * d)
+        x2, y2 = round((local_rect.right() + 1) * d), round((local_rect.bottom() + 1) * d)
+        # H.264 needs even sizes
+        self.w, self.h = max(2, (x2 - x1) // 2 * 2), max(2, (y2 - y1) // 2 * 2)
+        self.x, self.y = shot.phys_origin.x() + x1, shot.phys_origin.y() + y1
+        self.screen = shot.screen
+        self.global_rect = local_rect.translated(shot.screen.geometry().topLeft())
+        self.state = READY
+        self.out: Path | None = None
+        self.proc: QProcess | None = None
+        self._stderr = b""
+        self.mics = media.list_microphones(ffmpeg)
+        self.frame = _Frame(self.global_rect)
+        self.bar = _Bar(self, bool(self.mics), settings.record_mic)
+        self.clock = QElapsedTimer()
+        self.ticker = QTimer(self, interval=250)
+        self.ticker.timeout.connect(self._tick)
+
+    def start(self) -> None:
+        self.frame.show()
+        self.bar.adjustSize()
+        self._place_bar()
+        self.bar.show()
+        self.bar.activateWindow()
+        self.bar.rec.setFocus()
+        platform_win.exclude_from_capture(self.frame)
+        platform_win.exclude_from_capture(self.bar)
+
+    def _place_bar(self) -> None:
+        geo = self.screen.geometry()
+        bar, r = self.bar, self.global_rect
+        x = max(geo.left() + 4, min(r.center().x() - bar.width() // 2, geo.right() - bar.width() - 4))
+        y = r.bottom() + 12
+        if y + bar.height() > geo.bottom():
+            y = r.top() - bar.height() - 12
+        if y < geo.top():
+            y = r.bottom() - bar.height() - 12     # full screen: sits inside, but is not recorded
+        bar.move(x, y)
+
+    def _mic(self) -> str | None:
+        if not self.bar.mic.isChecked() or not self.mics:
+            return None
+        wanted = self.settings.mic_device
+        return wanted if wanted in self.mics else self.mics[0]
+
+    # ------------------------------------------------------------ control
+    def toggle(self) -> None:
+        if self.state == READY:
+            self.begin()
+        elif self.state == RECORDING:
+            self.stop()
+
+    def begin(self) -> None:
+        self.settings.record_mic = self.bar.mic.isChecked()
+        self.out = self.settings.new_capture_path(".mp4")
+        args = media.record_args(self.ffmpeg, self.x, self.y, self.w, self.h, self.out,
+                                 mic=self._mic())
+        self.proc = QProcess(self)
+        self.proc.readyReadStandardError.connect(self._read_err)
+        self.proc.finished.connect(self._proc_finished)
+        self.proc.start(args[0], args[1:])
+        if not self.proc.waitForStarted(5000):
+            self._fail("Could not start ffmpeg.")
+            return
+        self.state = RECORDING
+        self.frame.set_recording(True)
+        self.bar.set_recording()
+        self.bar.adjustSize()
+        self._place_bar()
+        self.clock.start()
+        self.ticker.start()
+
+    def stop(self) -> None:
+        """Ask ffmpeg to finish the file; finished() follows once it has."""
+        if self.state != RECORDING:
+            return
+        self.state = STOPPING
+        self.ticker.stop()
+        self.bar.rec.setEnabled(False)
+        self.bar.rec.setText("Saving…")
+        self.proc.write(b"q")
+        self.proc.closeWriteChannel()
+        QTimer.singleShot(8000, self._force_kill)
+
+    def stop_blocking(self) -> None:
+        """Used when the app quits mid-recording."""
+        if self.state == RECORDING:
+            self.stop()
+        if self.proc is not None and self.proc.state() != QProcess.NotRunning:
+            self.proc.waitForFinished(8000)
+
+    def discard(self) -> None:
+        state, self.state = self.state, "discarded"
+        self.ticker.stop()
+        if self.proc is not None and self.proc.state() != QProcess.NotRunning:
+            self.proc.finished.disconnect(self._proc_finished)
+            self.proc.kill()
+            self.proc.waitForFinished(3000)
+        if self.out is not None and state != READY:
+            self.out.unlink(missing_ok=True)
+        self._close()
+        self.cancelled.emit()
+
+    # ------------------------------------------------------------ ffmpeg
+    def _tick(self) -> None:
+        s = self.clock.elapsed() // 1000
+        self.bar.time.setText(f"{s // 60:02d}:{s % 60:02d}")
+
+    def _read_err(self) -> None:
+        self._stderr = (self._stderr + bytes(self.proc.readAllStandardError()))[-4000:]
+
+    def _force_kill(self) -> None:
+        if self.proc is not None and self.proc.state() != QProcess.NotRunning:
+            self.proc.kill()
+
+    def _proc_finished(self, code: int, _status) -> None:
+        if self.state == RECORDING:      # ffmpeg quit on its own: it failed
+            self._fail(self._stderr.decode(errors="replace").strip() or f"ffmpeg exited ({code}).")
+            return
+        self._close()
+        if self.out is not None and self.out.exists() and self.out.stat().st_size > 0:
+            self.finished.emit(self.out)
+        else:
+            self.failed.emit(self._stderr.decode(errors="replace").strip()
+                             or "The recording could not be saved.")
+
+    def _fail(self, message: str) -> None:
+        self.state = "failed"
+        self.ticker.stop()
+        if self.out is not None and self.out.exists() and self.out.stat().st_size == 0:
+            self.out.unlink(missing_ok=True)
+        self._close()
+        self.failed.emit(message)
+
+    def _close(self) -> None:
+        self.frame.close()
+        self.bar.close()
