@@ -63,6 +63,15 @@ class SettingsDialog(QDialog):
         hint = QLabel("Press the video hotkey again to stop a recording. To use Print Screen on "
                       "Windows 11, turn off <i>Settings › Accessibility › Keyboard › Use the "
                       "Print screen key to open screen capture</i>.")
+        if not media.IS_WIN:
+            # no global hotkey API on Linux: the desktop runs the menu entry's actions instead
+            for e in (self.hk_capture, self.hk_previous, self.hk_scroll, self.hk_video):
+                form.setRowVisible(e, False)
+            hint.setText("Keyboard shortcuts: in KDE, open <i>System Settings › Keyboard › "
+                         "Shortcuts</i>, choose <i>Add New › Application</i>, pick ScreenSnap and "
+                         "give its actions (Capture, Capture previous area, Scrolling capture, "
+                         "Record video) the keys you like. Press the video shortcut again to stop "
+                         "a recording.")
         hint.setWordWrap(True)
         hint.setMinimumWidth(380)     # QFormLayout otherwise reserves height for a narrow wrap
         hint.setStyleSheet("color:gray;")
@@ -161,8 +170,9 @@ class SettingsDialog(QDialog):
             self.ffmpeg_status.setText("Not installed yet. ScreenSnap offers to download it "
                                        "the first time you record or export a video.")
         else:
-            self.ffmpeg_status.setText("ffmpeg not found – video recording is off. "
-                                       "Install the ffmpeg package.")
+            self.ffmpeg_status.setText("ffmpeg not found – video recording is off. On Rocky "
+                                       "Linux 9 it comes from RPM Fusion; install-linux.sh shows "
+                                       "the commands.")
         self.get_ffmpeg.setVisible(exe is None and media.IS_WIN)
         current = self.mic.currentData() if self.mic.count() else self.settings.mic_device
         self.mic.clear()
@@ -179,11 +189,12 @@ class SettingsDialog(QDialog):
         s.theme = self.theme.currentData()
         s.save_dir = Path(self.folder.text().strip() or str(s.save_dir))
         s.filename_pattern = self.pattern.text().strip() or "Snap_%Y-%m-%d_%H-%M-%S"
-        s.hotkey_capture = self.hk_capture.keySequence().toString()
-        s.hotkey_previous = self.hk_previous.keySequence().toString()
+        if media.IS_WIN:
+            s.hotkey_capture = self.hk_capture.keySequence().toString()
+            s.hotkey_previous = self.hk_previous.keySequence().toString()
+            s.hotkey_scroll = self.hk_scroll.keySequence().toString()
+            s.hotkey_video = self.hk_video.keySequence().toString()
         s.capture_delay = self.delay.currentData()
-        s.hotkey_scroll = self.hk_scroll.keySequence().toString()
-        s.hotkey_video = self.hk_video.keySequence().toString()
         s.copy_to_clipboard = self.clip.isChecked()
         s.open_editor = self.editor.isChecked()
         s.autosave_edits = self.autosave.isChecked()

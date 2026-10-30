@@ -10,8 +10,12 @@ from __future__ import annotations
 import ctypes
 import sys
 import time
-from ctypes import wintypes
 from dataclasses import dataclass
+
+# Wintab's C types. Not ctypes.wintypes: importing that fails on Linux in some Python versions,
+# and this module is imported everywhere (it only does something on Windows).
+UINT, DWORD, LONG, BOOL = ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int32, ctypes.c_int32
+WCHAR, HWND = ctypes.c_wchar, ctypes.c_void_p
 
 LCNAMELEN = 40
 WTI_DEFSYSCTX = 4
@@ -28,36 +32,36 @@ FRESH_MS = 250                # a sample older than this doesn't belong to the c
 
 
 class LOGCONTEXTW(ctypes.Structure):
-    _fields_ = [("lcName", wintypes.WCHAR * LCNAMELEN), ("lcOptions", wintypes.UINT),
-                ("lcStatus", wintypes.UINT), ("lcLocks", wintypes.UINT),
-                ("lcMsgBase", wintypes.UINT), ("lcDevice", wintypes.UINT),
-                ("lcPktRate", wintypes.UINT), ("lcPktData", wintypes.DWORD),
-                ("lcPktMode", wintypes.DWORD), ("lcMoveMask", wintypes.DWORD),
-                ("lcBtnDnMask", wintypes.DWORD), ("lcBtnUpMask", wintypes.DWORD),
-                ("lcInOrgX", wintypes.LONG), ("lcInOrgY", wintypes.LONG),
-                ("lcInOrgZ", wintypes.LONG), ("lcInExtX", wintypes.LONG),
-                ("lcInExtY", wintypes.LONG), ("lcInExtZ", wintypes.LONG),
-                ("lcOutOrgX", wintypes.LONG), ("lcOutOrgY", wintypes.LONG),
-                ("lcOutOrgZ", wintypes.LONG), ("lcOutExtX", wintypes.LONG),
-                ("lcOutExtY", wintypes.LONG), ("lcOutExtZ", wintypes.LONG),
-                ("lcSensX", wintypes.DWORD), ("lcSensY", wintypes.DWORD),
-                ("lcSensZ", wintypes.DWORD), ("lcSysMode", wintypes.BOOL),
+    _fields_ = [("lcName", WCHAR * LCNAMELEN), ("lcOptions", UINT),
+                ("lcStatus", UINT), ("lcLocks", UINT),
+                ("lcMsgBase", UINT), ("lcDevice", UINT),
+                ("lcPktRate", UINT), ("lcPktData", DWORD),
+                ("lcPktMode", DWORD), ("lcMoveMask", DWORD),
+                ("lcBtnDnMask", DWORD), ("lcBtnUpMask", DWORD),
+                ("lcInOrgX", LONG), ("lcInOrgY", LONG),
+                ("lcInOrgZ", LONG), ("lcInExtX", LONG),
+                ("lcInExtY", LONG), ("lcInExtZ", LONG),
+                ("lcOutOrgX", LONG), ("lcOutOrgY", LONG),
+                ("lcOutOrgZ", LONG), ("lcOutExtX", LONG),
+                ("lcOutExtY", LONG), ("lcOutExtZ", LONG),
+                ("lcSensX", DWORD), ("lcSensY", DWORD),
+                ("lcSensZ", DWORD), ("lcSysMode", BOOL),
                 ("lcSysOrgX", ctypes.c_int), ("lcSysOrgY", ctypes.c_int),
                 ("lcSysExtX", ctypes.c_int), ("lcSysExtY", ctypes.c_int),
-                ("lcSysSensX", wintypes.DWORD), ("lcSysSensY", wintypes.DWORD)]
+                ("lcSysSensX", DWORD), ("lcSysSensY", DWORD)]
 
 
 class AXIS(ctypes.Structure):
-    _fields_ = [("axMin", wintypes.LONG), ("axMax", wintypes.LONG),
-                ("axUnits", wintypes.UINT), ("axResolution", wintypes.DWORD)]
+    _fields_ = [("axMin", LONG), ("axMax", LONG),
+                ("axUnits", UINT), ("axResolution", DWORD)]
 
 
 class PACKET(ctypes.Structure):
     # fields in the order of their PK_ bits, as Wintab lays packets out
-    _fields_ = [("pkStatus", wintypes.UINT), ("pkTime", wintypes.DWORD),
-                ("pkCursor", wintypes.UINT), ("pkButtons", wintypes.DWORD),
-                ("pkX", wintypes.LONG), ("pkY", wintypes.LONG),
-                ("pkNormalPressure", wintypes.UINT)]
+    _fields_ = [("pkStatus", UINT), ("pkTime", DWORD),
+                ("pkCursor", UINT), ("pkButtons", DWORD),
+                ("pkX", LONG), ("pkY", LONG),
+                ("pkNormalPressure", UINT)]
 
 
 @dataclass
@@ -76,18 +80,18 @@ def _load():
         dll = ctypes.WinDLL("wintab32.dll")
     except OSError:
         return None
-    dll.WTInfoW.argtypes = [wintypes.UINT, wintypes.UINT, ctypes.c_void_p]
-    dll.WTInfoW.restype = wintypes.UINT
-    dll.WTOpenW.argtypes = [wintypes.HWND, ctypes.POINTER(LOGCONTEXTW), wintypes.BOOL]
+    dll.WTInfoW.argtypes = [UINT, UINT, ctypes.c_void_p]
+    dll.WTInfoW.restype = UINT
+    dll.WTOpenW.argtypes = [HWND, ctypes.POINTER(LOGCONTEXTW), BOOL]
     dll.WTOpenW.restype = ctypes.c_void_p
     dll.WTClose.argtypes = [ctypes.c_void_p]
-    dll.WTClose.restype = wintypes.BOOL
+    dll.WTClose.restype = BOOL
     dll.WTPacketsGet.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
     dll.WTPacketsGet.restype = ctypes.c_int
-    dll.WTOverlap.argtypes = [ctypes.c_void_p, wintypes.BOOL]
-    dll.WTOverlap.restype = wintypes.BOOL
+    dll.WTOverlap.argtypes = [ctypes.c_void_p, BOOL]
+    dll.WTOverlap.restype = BOOL
     dll.WTQueueSizeSet.argtypes = [ctypes.c_void_p, ctypes.c_int]
-    dll.WTQueueSizeSet.restype = wintypes.BOOL
+    dll.WTQueueSizeSet.restype = BOOL
     return dll
 
 

@@ -19,7 +19,8 @@ INSTALL_HINT = ("ScreenSnap uses ffmpeg to record and export videos, but could n
                 + ("Let ScreenSnap download it, or install it yourself with:\n"
                    "    winget install Gyan.FFmpeg\nand try again, or set its path in Settings."
                    if IS_WIN else
-                   "Install it with your package manager (e.g. sudo apt install ffmpeg)."))
+                   "Install it with your package manager. On Rocky Linux 9 it comes from "
+                   "RPM Fusion; run ./install-linux.sh to see the commands."))
 
 
 def is_video(path: Path) -> bool:

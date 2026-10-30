@@ -22,6 +22,11 @@ class Settings:
     def _get(self, key: str, default, typ=str):
         return self._s.value(key, default, type=typ)
 
+    def _hotkey(self, key: str, default: str) -> str:
+        # Linux has no global hotkey API: shortcuts are set in the desktop (KDE System
+        # Settings › Shortcuts) for the menu entry's actions, so none are shown here
+        return self._get(key, default) if sys.platform == "win32" else ""
+
     def _set(self, key: str, value) -> None:
         self._s.setValue(key, value)
         self._s.sync()
@@ -86,7 +91,7 @@ class Settings:
 
     @property
     def hotkey_video(self) -> str:
-        return self._get("hotkey_video", "Shift+Print")
+        return self._hotkey("hotkey_video", "Shift+Print")
 
     @hotkey_video.setter
     def hotkey_video(self, value: str) -> None:
@@ -140,7 +145,7 @@ class Settings:
 
     @property
     def hotkey_capture(self) -> str:
-        return self._get("hotkey_capture", "Print")
+        return self._hotkey("hotkey_capture", "Print")
 
     @hotkey_capture.setter
     def hotkey_capture(self, value: str) -> None:
@@ -148,7 +153,7 @@ class Settings:
 
     @property
     def hotkey_scroll(self) -> str:
-        return self._get("hotkey_scroll", "Ctrl+Print")
+        return self._hotkey("hotkey_scroll", "Ctrl+Print")
 
     @hotkey_scroll.setter
     def hotkey_scroll(self, value: str) -> None:
@@ -156,7 +161,7 @@ class Settings:
 
     @property
     def hotkey_previous(self) -> str:
-        return self._get("hotkey_previous", "Ctrl+Shift+Print")
+        return self._hotkey("hotkey_previous", "Ctrl+Shift+Print")
 
     @hotkey_previous.setter
     def hotkey_previous(self, value: str) -> None:

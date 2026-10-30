@@ -2,16 +2,19 @@
 
 A SnagIt-style screenshot and screen-recording tool with a Windows Snipping Tool-style editor.
 Screenshots are saved as PNG and recordings as MP4, which you can export as MP4 or GIF.
-Built with Python and Qt (PySide6). It runs on Windows 11 (first priority) and on Linux.
+Built with Python and Qt (PySide6). It runs on Windows 11 (first priority) and on Linux
+(set up for Rocky Linux 9 with KDE Plasma; see [Linux](#linux-rocky-linux-9-with-kde-plasma)).
 
 ## Run
 
 ```bat
 run.bat            :: Windows, from source (creates .venv on first start)
 build.bat          :: builds a standalone dist\ScreenSnap\ScreenSnap.exe
+build.bat onefile  :: builds dist\ScreenSnap.exe, a single file to copy to another PC
 ```
 ```sh
-./run.sh           # Linux
+bash install-linux.sh   # Linux (made for Rocky Linux 9 + KDE): sets it up, adds a menu entry
+./run.sh                # Linux, from source
 ```
 
 Starting ScreenSnap opens the editor with your newest capture. It keeps running in the system
@@ -113,13 +116,39 @@ covered can be recovered from it. The editable layers are kept privately in
 Linux). They are matched to the PNG by its contents, so renaming or moving the file keeps it
 editable. If another program changes the PNG, it opens as a flat image.
 
-## Linux
+## Linux (Rocky Linux 9 with KDE Plasma)
 
-- **X11:** fully supported, including recording (`ffmpeg` with x11grab; sound via PulseAudio).
-  Install your distribution's `ffmpeg` package; the automatic download is Windows-only.
-- **Wayland:** grabbing falls back to `grim`, `gnome-screenshot` or `spectacle`. Window detection
-  is Windows-only, and recording needs an X11 session.
-- **Global hotkeys:** Linux has no global hotkey API, so bind desktop shortcuts to
-  `run.sh --capture`, `run.sh --scroll` and `run.sh --video`. A running instance picks the
-  command up.
-- **Auto-scroll** needs `xdotool`. Without it, scroll manually during a scrolling capture.
+Copy or clone the folder, then run once:
+
+```sh
+bash install-linux.sh
+```
+
+It finds a Python 3.10 or newer (Rocky 9's `python3` is 3.9, so it uses `python3.12` or
+`python3.11`; if neither is there it tells you to `sudo dnf install python3.12`), installs
+ScreenSnap's packages into `.venv-linux`, and adds **ScreenSnap** to the application menu. It
+also lists any system packages that are missing, with the `dnf` commands to install them; it
+never runs `sudo` itself:
+
+- **Qt libraries**, e.g. `xcb-util-cursor` (from EPEL: `sudo dnf install epel-release`).
+- **ffmpeg** for recording and exporting videos, from RPM Fusion (EPEL's `ffmpeg-free` lacks the
+  H.264 encoder ScreenSnap uses). The automatic ffmpeg download is Windows-only.
+- **xdotool** (optional) so scrolling capture can scroll by itself.
+
+Run it again after moving the folder or updating ScreenSnap.
+
+- **Keyboard shortcuts:** Linux has no global hotkey API, so the menu entry has actions instead:
+  Capture, Capture previous area, Scrolling capture and Record video. In KDE, open **System
+  Settings › Keyboard › Shortcuts › Add New › Application**, pick ScreenSnap and give the actions
+  keys. `Print` belongs to Spectacle by default, so free it there first. A running ScreenSnap
+  picks the action up; pressing the video shortcut again stops a recording. The actions are also
+  in the menu entry's right-click menu, and `run.sh --capture | --previous | --scroll | --video`
+  works from any launcher.
+- **X11 session ("Plasma (X11)" on the login screen, package `plasma-workspace-x11`):** everything
+  works, including recording (`ffmpeg` with x11grab; sound via PulseAudio). Window detection
+  (click to capture a window) is Windows-only; drag a region instead.
+- **Wayland session** (Plasma's default): screenshots go through Spectacle (or `grim` /
+  `gnome-screenshot` elsewhere), since Wayland doesn't let apps read the screen directly.
+  Recording and scrolling capture need X11 and say so.
+- **Pen tablets:** pressure works through Qt's normal tablet support; the Wintab setting is
+  Windows-only.

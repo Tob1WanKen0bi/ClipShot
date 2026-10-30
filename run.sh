@@ -1,11 +1,9 @@
 #!/usr/bin/env sh
-# Starts ScreenSnap from source on Linux (sets up the virtualenv on first run).
-# Bind desktop shortcuts to:  ./run.sh --capture   and   ./run.sh --scroll
-cd "$(dirname "$0")"
-if [ ! -d .venv ]; then
-    python3 -m venv .venv
+# Starts ScreenSnap from source on Linux. The first run sets it up (install-linux.sh).
+# Desktop shortcuts can run:  ./run.sh --capture  --previous  --scroll  --video
+cd "$(dirname "$(readlink -f "$0")")"
+if [ ! -x .venv-linux/bin/python ] ||
+        ! .venv-linux/bin/python -c "import PySide6.QtWidgets, numpy" 2>/dev/null; then
+    bash ./install-linux.sh || exit 1
 fi
-# also catches packages added to requirements.txt since the first run
-.venv/bin/python -c "import PySide6.QtWidgets, numpy" 2>/dev/null ||
-    .venv/bin/python -m pip install -q -r requirements.txt
-exec .venv/bin/python screensnap.pyw "$@"
+exec .venv-linux/bin/python screensnap.pyw "$@"

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import getpass
-import os
 import sys
 from pathlib import Path
 
@@ -13,7 +12,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from . import document, ffmpeg_setup, icons, media, platform_win, theme
-from .capture import CaptureSession, Countdown, capture_area
+from .capture import CaptureSession, Countdown, capture_area, is_wayland
 from .editor import EditorWindow
 from .recorder import RecordSession
 from .scrolling import ScrollCapture
@@ -228,6 +227,12 @@ class ScreenSnap(QObject):
             return
         if mode == "video" and not self._can_record():
             return
+        if mode == "scroll" and is_wayland():
+            # every frame would go through Spectacle and co., far too slow to follow scrolling
+            QMessageBox.information(None, "ScreenSnap", "Scrolling capture needs an X11 "
+                                    "session; under Wayland only screenshots work. On KDE, "
+                                    "choose \"Plasma (X11)\" on the login screen.")
+            return
         ed = self.editor
         self._editor_hidden = ed is not None and ed.isVisible() and not ed.isMinimized()
         if self._editor_hidden:
@@ -236,9 +241,10 @@ class ScreenSnap(QObject):
         QTimer.singleShot(250 if self._editor_hidden else 30, lambda: self._begin(mode))
 
     def _can_record(self) -> bool:
-        if sys.platform.startswith("linux") and os.environ.get("WAYLAND_DISPLAY"):
+        if is_wayland():
             QMessageBox.information(None, "ScreenSnap", "Screen recording needs an X11 session; "
-                                    "it does not work under Wayland yet.")
+                                    "it does not work under Wayland yet. On KDE, choose "
+                                    "\"Plasma (X11)\" on the login screen.")
             return False
         ed = self.editor if self.editor is not None and self.editor.isVisible() else None
         # no ffmpeg yet: offer to download it, then go on recording
@@ -392,6 +398,7 @@ def main(argv: list[str] | None = None) -> int:
     qapp.setOrganizationName("ScreenSnap")
     qapp.setQuitOnLastWindowClosed(False)
     qapp.setWindowIcon(icons.app_icon())
+    qapp.setDesktopFileName("screensnap")   # Linux: ties windows to the menu entry (name, icon)
 
     cmd = ("capture" if args.capture else "previous" if args.previous else
            "scroll" if args.scroll else "video" if args.video else

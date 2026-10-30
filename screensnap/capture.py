@@ -54,15 +54,32 @@ def _external_grab() -> QImage | None:
     return None
 
 
-def grab_screen(screen: QScreen, origins: dict | None = None) -> ScreenShot:
+def is_wayland() -> bool:
+    return sys.platform.startswith("linux") and bool(os.environ.get("WAYLAND_DISPLAY"))
+
+
+def _desktop_rect() -> QRect:
+    r = QRect()
+    for s in QGuiApplication.screens():
+        r = r.united(s.geometry())
+    return r
+
+
+def grab_screen(screen: QScreen, origins: dict | None = None,
+                desktop: QImage | None = None) -> ScreenShot:
+    """desktop: a Wayland grab of all screens (from Spectacle and co.), if already taken."""
     geo = screen.geometry()
     pm = screen.grabWindow(0)
     img = pm.toImage()
-    if (img.isNull() or _looks_black(img)) and sys.platform.startswith("linux") \
-            and os.environ.get("WAYLAND_DISPLAY"):
-        full = _external_grab()
+    if (img.isNull() or _looks_black(img)) and is_wayland():
+        full = desktop if desktop is not None else _external_grab()
         if full is not None:
-            img = full.copy(geo)
+            # the tool's image is in device pixels; crop this screen's part at that scale
+            box = _desktop_rect()
+            sx = full.width() / box.width() if box.width() else 1.0
+            sy = full.height() / box.height() if box.height() else 1.0
+            img = full.copy(round((geo.x() - box.x()) * sx), round((geo.y() - box.y()) * sy),
+                            round(geo.width() * sx), round(geo.height() * sy))
             pm = QPixmap.fromImage(img)
     dpr = img.width() / geo.width() if geo.width() else 1.0
     pm.setDevicePixelRatio(dpr)
@@ -99,7 +116,11 @@ def _looks_black(img: QImage) -> bool:
 
 def grab_all() -> list[ScreenShot]:
     origins = platform_win.monitor_origins()
-    return [grab_screen(s, origins) for s in QGuiApplication.screens()]
+    screens = QGuiApplication.screens()
+    desktop = None
+    if is_wayland() and screens and _looks_black(screens[0].grabWindow(0).toImage()):
+        desktop = _external_grab()       # one tool run for all screens, not one per screen
+    return [grab_screen(s, origins, desktop) for s in screens]
 
 
 class Countdown(QWidget):
@@ -393,7 +414,10 @@ class CaptureSession(QObject):
             ov.setGeometry(geo)
             self.overlays.append(ov)
         for ov in self.overlays:
-            ov.show()
+            if is_wayland():
+                ov.showFullScreen()      # Wayland ignores window positions; full screen is placed
+            else:
+                ov.show()
             ov.raise_()
         target = next((o for o in self.overlays
                        if o.shot.screen is QGuiApplication.screenAt(QCursor.pos())),
