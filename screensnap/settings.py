@@ -121,8 +121,8 @@ class Settings:
     @property
     def tablet_input(self) -> str:
         """How pen tablets are read on Windows: "ink" (Windows Ink, the default) or "wintab"
-        (the tablet driver's Wintab interface, for Wacom tablets with Windows Ink turned off).
-        Read once when ScreenSnap starts."""
+        (also read pressure through the driver's Wintab interface, for Wacom tablets with
+        Windows Ink turned off; see wintab.py)."""
         value = self._get("tablet_input", "ink")
         return value if value in ("ink", "wintab") else "ink"
 
@@ -199,6 +199,13 @@ class Settings:
 
     def set_tool_outline(self, tool: str, color: str) -> None:
         self._set(f"tools/{tool}/outline", color)
+
+    def tool_smoothing(self, tool: str, default: int) -> int:
+        """How much the pen/highlighter evens out shaky input, 0 (off) to 10."""
+        return max(0, min(10, self._get(f"tools/{tool}/smoothing", default, int)))
+
+    def set_tool_smoothing(self, tool: str, level: int) -> None:
+        self._set(f"tools/{tool}/smoothing", int(level))
 
     @property
     def last_tool(self) -> str:

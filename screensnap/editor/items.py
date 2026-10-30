@@ -157,8 +157,33 @@ class StrokeItem(QGraphicsPathItem, Annotation):
         self._version = 0              # bumped on every change to how the stroke looks
         self._cache: QImage | None = None
         self._cache_key = None
+        self._alpha = 1.0              # input smoothing: 1 = off, smaller = steadier
+        self._smoothed: QPointF | None = None
+        self._raw_last: QPointF | None = None
         self._init_annotation(color, size)
         self._apply_pen()
+
+    def set_smoothing(self, level: int) -> None:
+        """0 (off) to 10 (strong). Points are evened out as they come in, like the Snipping
+        Tool; call finish() when the pen lifts so the line ends where it did."""
+        self._alpha = 1.0 / (1.0 + 0.6 * max(0, level))
+
+    def finish(self) -> None:
+        """The smoothed line trails the pen slightly: let it catch up to the last real point."""
+        target, self._raw_last = self._raw_last, None
+        if target is None or self._smoothed is None or self._alpha >= 1:
+            return
+        pr = self.pressures[-1] if self.pressures else None
+        for _ in range(40):
+            if QLineF(self._smoothed, target).length() < 0.75:
+                break
+            self._smoothed = self._smoothed + (target - self._smoothed) * self._alpha
+            self._append(QPointF(self._smoothed), pr)
+        if QLineF(self.points[-1], target).length() < 0.75:
+            self.points[-1] = QPointF(target)      # end exactly where the pen lifted
+            self._rebuild()
+        else:
+            self._append(QPointF(target), pr)
 
     def set_live(self, live: bool) -> None:
         self.live = live
@@ -191,6 +216,16 @@ class StrokeItem(QGraphicsPathItem, Annotation):
         self._rebuild()
 
     def add_point(self, p: QPointF, pressure: float | None = None) -> None:
+        if self._alpha < 1:
+            self._raw_last = QPointF(p)
+            if self._smoothed is None:
+                self._smoothed = QPointF(p)
+            else:
+                self._smoothed = self._smoothed + (p - self._smoothed) * self._alpha
+            p = QPointF(self._smoothed)
+        self._append(p, pressure)
+
+    def _append(self, p: QPointF, pressure: float | None) -> None:
         if self.points and QLineF(self.points[-1], p).length() < 0.75:
             if self.pressures and pressure is not None:
                 self.pressures[-1] = max(self.pressures[-1], pressure)

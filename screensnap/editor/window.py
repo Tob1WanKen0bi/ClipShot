@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDi
                                QSlider, QStackedWidget, QToolBar, QToolButton, QVBoxLayout,
                                QWidget)
 
-from .. import document, icons, media, theme
+from .. import document, icons, media, theme, wintab
 from ..document import Doc
 from ..library import TRAY_LIMIT, CaptureList, copy_file_to_clipboard, show_in_folder
 from .canvas import CanvasView
@@ -30,6 +30,8 @@ INK_COLORS = ["#000000", "#FFFFFF", "#7A7574", "#E81123", "#FF8C00", "#FFE100",
 HIGHLIGHT_COLORS = ["#FFF100", "#FFB900", "#FF4F4F", "#FF66FF", "#B4A0FF",
                     "#00E5FF", "#7CFC00", "#2BFFA8"]
 OUTLINE_COLORS = ["#FFFFFF", "#000000", "#7A7574", "#FFE100"]
+SMOOTH_TOOLS = ("pen", "highlighter")      # tools with a Smoothing slider
+DEFAULT_SMOOTHING = 3                      # gentle, like the Snipping Tool
 
 # name, tooltip, default color, default size, (min, max) -- None = no style popup
 TOOLS = [
@@ -69,11 +71,13 @@ class StylePopup(QFrame):
     """Flyout with colour swatches and a size slider, like the Snipping Tool pen menu."""
 
     def __init__(self, parent, tool: str, color: QColor, size: int, on_change,
-                 outline: QColor | None = None, on_outline=None) -> None:
+                 outline: QColor | None = None, on_outline=None,
+                 smoothing: int | None = None, on_smoothing=None) -> None:
         super().__init__(parent, Qt.Popup)
         _, label, (dcol, dsize, (lo, hi), size_label) = TOOL_INFO[tool]
         self.on_change = on_change
         self.on_outline = on_outline
+        self.on_smoothing = on_smoothing
         self.color = QColor(color)
         self.outline = outline
         self.setFrameShape(QFrame.StyledPanel)
@@ -116,6 +120,24 @@ class StylePopup(QFrame):
         row.addWidget(self.value)
         lay.addLayout(row)
 
+        # how much shaky input is evened out while drawing, like the Snipping Tool
+        self.smooth_slider: QSlider | None = None
+        if smoothing is not None:
+            srow = QHBoxLayout()
+            srow.addWidget(QLabel("Smoothing"))
+            self.smooth_slider = QSlider(Qt.Horizontal)
+            self.smooth_slider.setRange(0, 10)
+            self.smooth_slider.setValue(smoothing)
+            self.smooth_slider.setMinimumWidth(170)
+            self.smooth_slider.setToolTip("Evens out shaky lines while you draw (new strokes)")
+            self.smooth_value = QLabel()
+            self.smooth_value.setMinimumWidth(26)
+            self._show_smoothing(smoothing)
+            self.smooth_slider.valueChanged.connect(self._smoothed)
+            srow.addWidget(self.smooth_slider)
+            srow.addWidget(self.smooth_value)
+            lay.addLayout(srow)
+
         self.outline_buttons: list[tuple[QToolButton, str | None]] = []
         if tool in OUTLINE_KINDS:
             # a second colour around the strokes keeps them readable on any background
@@ -142,6 +164,14 @@ class StylePopup(QFrame):
             orow.addStretch(1)
             lay.addLayout(orow)
             self._mark_outline()
+
+    def _show_smoothing(self, v: int) -> None:
+        self.smooth_value.setText("Off" if v == 0 else str(v))
+
+    def _smoothed(self, v: int) -> None:
+        self._show_smoothing(v)
+        if self.on_smoothing:
+            self.on_smoothing(v)
 
     def _mark_outline(self) -> None:
         current = self.outline.name().upper() if self.outline is not None else None
@@ -315,6 +345,7 @@ class EditorWindow(QMainWindow):
         self._z = 0
         self._styles: dict[str, tuple[QColor, int]] = {}
         self._outlines: dict[str, QColor] = {}
+        self._smoothing = {t: settings.tool_smoothing(t, DEFAULT_SMOOTHING) for t in SMOOTH_TOOLS}
         for name, info in TOOL_INFO.items():
             if info[2]:
                 col, size = settings.tool_style(name, info[2][0], info[2][1])
@@ -371,6 +402,22 @@ class EditorWindow(QMainWindow):
             self._show_empty()
         self._refresh_theme()
         self._initial_size()
+        self.apply_tablet_input()
+
+    def apply_tablet_input(self) -> None:
+        """Open or close the Wintab reader to match Settings › Pen tablet."""
+        want = getattr(self.settings, "tablet_input", "ink") == "wintab"
+        if want and self.view.wintab is None:
+            self.view.wintab = wintab.Reader.open(int(self.winId()))
+        elif not want and self.view.wintab is not None:
+            self.view.wintab.close()
+            self.view.wintab = None
+
+    def changeEvent(self, e) -> None:
+        if e.type() == QEvent.ActivationChange and self.isActiveWindow() \
+                and self.view.wintab is not None:
+            self.view.wintab.to_front()      # our Wintab context gets the pen while active
+        super().changeEvent(e)
 
     # ----------------------------------------------------------- UI building
     def _set_icon(self, obj, name: str) -> None:
@@ -927,7 +974,8 @@ class EditorWindow(QMainWindow):
             return
         color, size = self._styles[name]
         popup = StylePopup(self, name, color, size, lambda c, s: self._style_changed(name, c, s),
-                           self.tool_outline(name), lambda c: self._outline_changed(name, c))
+                           self.tool_outline(name), lambda c: self._outline_changed(name, c),
+                           self._smoothing.get(name), lambda v: self._smoothing_changed(name, v))
         btn = anchor or self.tool_buttons[name]
         popup.adjustSize()
         pos = btn.mapToGlobal(QPoint(btn.width() + 6, 0))
@@ -1005,6 +1053,10 @@ class EditorWindow(QMainWindow):
                 it.set_outline(outline)
             self.push(StateCommand(targets, old, [it.get_state() for it in targets], "Outline"))
 
+    def _smoothing_changed(self, tool: str, level: int) -> None:
+        self._smoothing[tool] = level        # for new strokes; drawn ones stay as they are
+        self.settings.set_tool_smoothing(tool, level)
+
     def _refresh_tool_icon(self, name: str) -> None:
         underline = self._styles[name][0] if name in self._styles and name != "blur" else None
         self.tool_buttons[name].setIcon(icons.icon(name, underline=underline))
@@ -1015,6 +1067,9 @@ class EditorWindow(QMainWindow):
 
     def tool_outline(self, tool: str) -> QColor | None:
         return self._outlines.get(tool)
+
+    def tool_smoothing(self, tool: str) -> int:
+        return self._smoothing.get(tool, 0)
 
     def next_z(self, tool: str) -> float:
         self._z += 1
@@ -1256,4 +1311,7 @@ class EditorWindow(QMainWindow):
             e.ignore()
             return
         self.video.unload()
+        if self.view.wintab is not None:
+            self.view.wintab.close()
+            self.view.wintab = None
         super().closeEvent(e)

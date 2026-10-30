@@ -183,6 +183,7 @@ class ScreenSnap(QObject):
             self._update_tray_labels()
             if self.editor is not None:
                 self.editor.update_hotkey_tips()
+                self.editor.apply_tablet_input()
                 self.editor.tray.refresh()
                 if self.settings.theme in self.editor.theme_actions:
                     self.editor.theme_actions[self.settings.theme].setChecked(True)
@@ -385,10 +386,6 @@ def main(argv: list[str] | None = None) -> int:
     if sys.platform == "win32":
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ScreenSnap.ScreenSnap")
-        if Settings().tablet_input == "wintab" and "QT_QPA_PLATFORM" not in os.environ:
-            # Qt only reads pen pressure through the driver's Wintab interface when its
-            # Windows Ink (pointer) input is off; needed for Wacom with Windows Ink disabled
-            os.environ["QT_QPA_PLATFORM"] = "windows:nowmpointer"
 
     qapp = QApplication(sys.argv[:1])
     qapp.setApplicationName("ScreenSnap")

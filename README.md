@@ -72,11 +72,17 @@ you can move, restyle or delete.
 
 Other controls:
 
+- **Smoothing:** the pen's and highlighter's style popups have a **Smoothing** slider (Off to
+  10, gentle by default) that evens out shaky lines while you draw, like the Snipping Tool.
 - **Brush size and colour:** `,` and `.` make the current tool thinner or thicker. Hold `Alt` and
   click to pick a colour from the capture. Each tool's style popup also has an **Outline** row
   that draws a second colour around strokes, shapes and text, so they stand out on any
   background. Every tool remembers its settings, and the editor starts with the tool you used
   last.
+- **Pen tablets:** pressure works through Windows Ink. For a Wacom whose driver has Windows Ink
+  turned off, set **Settings › Pen tablet** to **Wintab**; ScreenSnap then reads the pressure
+  (and the eraser end) from the tablet driver directly. Settings shows whether a Wintab driver
+  was found.
 - **The canvas grows:** an element that reaches past the edge makes the canvas larger
   (transparent) so it stays visible. A manual crop is kept until you change the cut element.
 - **Editing:** `Ctrl+Z` / `Ctrl+Y` undo and redo. `Ctrl+C` copies the image with all its

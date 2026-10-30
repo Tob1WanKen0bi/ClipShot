@@ -91,6 +91,9 @@ class CanvasView(QGraphicsView):
         self._brush = (None, None)   # (size key, cursor) of the brush circle
         self._tablet_stroke = False  # a pressure stroke driven by tablet events
         self._pen_erasing = False    # the stylus' eraser end is down
+        self.wintab = None           # wintab.Reader: pen pressure with Windows Ink turned off
+        self._wt_stroke = False      # a pressure stroke from mouse events plus Wintab pressure
+        self._wt_erasing = False     # the pen's eraser end, seen through Wintab
         self.setAcceptDrops(True)
         self.viewport().setAcceptDrops(True)
 
@@ -303,8 +306,8 @@ class CanvasView(QGraphicsView):
             if hit is not None and getattr(hit, "is_editing", lambda: False)():
                 return False
             if self._drawing is not None and not self._tablet_stroke:
-                # with Wintab the driver's mouse copy of this tap can arrive first and start
-                # a plain stroke; the pressure stroke replaces it
+                # a mouse copy of this tap arrived first and started a plain stroke; the
+                # pressure stroke replaces it
                 self.scene().removeItem(self._drawing)
                 self._drawing = None
             self.editor.commit_text_edits()
@@ -312,6 +315,7 @@ class CanvasView(QGraphicsView):
             color, size = self.editor.tool_style("pen")
             item = StrokeItem(color, size, pressure=True)
             item.set_outline(self.editor.tool_outline("pen"))
+            item.set_smoothing(self.editor.tool_smoothing("pen"))
             item.set_live(True)
             item.setZValue(self.editor.next_z("pen"))
             self.scene().addItem(item)
@@ -391,8 +395,8 @@ class CanvasView(QGraphicsView):
 
     # ------------------------------------------------------------- mouse
     def _pen_busy(self) -> bool:
-        """A pen stroke or pen eraser is running from tablet events. With Wintab the tablet
-        driver also sends its own mouse copy of the pen; that must not draw a second time."""
+        """A pen stroke or pen eraser is running from tablet events; a mouse copy of the pen
+        arriving meanwhile must not draw a second time."""
         return self._tablet_stroke or self._pen_erasing
 
     def mousePressEvent(self, e) -> None:
@@ -412,6 +416,19 @@ class CanvasView(QGraphicsView):
             return
         if e.modifiers() & Qt.AltModifier and self.tool in COLOR_TOOLS:
             self.editor.pick_color(self._scene_pos(e.position()))
+            return
+        # With Windows Ink off the pen arrives as a mouse; Wintab tells whether it is the pen
+        # touching the tablet, how hard, and whether it is the eraser end
+        sample = None
+        if self.wintab is not None:
+            self.wintab.to_front()
+            sample = self.wintab.pen_down()
+        if sample is not None and sample.eraser:
+            self.editor.commit_text_edits()
+            self._wt_erasing = True
+            self._erased = []
+            self._erase_last = None
+            self._erase(pos)
             return
         h = self._handle_at(pos)
         if h:
@@ -434,12 +451,18 @@ class CanvasView(QGraphicsView):
         if tool in ("pen", "highlighter"):
             scene.clearSelection()
             color, size = self.editor.tool_style(tool)
-            item = StrokeItem(color, size, highlighter=(tool == "highlighter"))
+            self._wt_stroke = tool == "pen" and sample is not None
+            item = StrokeItem(color, size, highlighter=(tool == "highlighter"),
+                              pressure=self._wt_stroke)
             item.set_outline(self.editor.tool_outline(tool))
+            item.set_smoothing(self.editor.tool_smoothing(tool))
             item.set_live(True)
             item.setZValue(self.editor.next_z(tool))
             scene.addItem(item)
-            item.add_point(sp)
+            if self._wt_stroke:
+                item.add_point(self._scene_pos(e.position()), sample.pressure)
+            else:
+                item.add_point(sp)
             self._drawing = item
             return
         if tool == "eraser":
@@ -480,9 +503,14 @@ class CanvasView(QGraphicsView):
     def mouseMoveEvent(self, e) -> None:
         if self._pen_busy():
             return
+        # read Wintab on every move, even hovering: its small queue must not fill up
+        sample = self.wintab.poll() if self.wintab is not None else None
         pos = e.position().toPoint()
         sp = self.mapToScene(pos)
         shift = bool(e.modifiers() & Qt.ShiftModifier)
+        if self._wt_erasing:
+            self._erase(pos)
+            return
         if self._pan is not None:
             d = pos - self._pan
             self._pan = pos
@@ -498,7 +526,10 @@ class CanvasView(QGraphicsView):
             self.viewport().update()
             return
         if self._drawing is not None:
-            if isinstance(self._drawing, StrokeItem):
+            if self._wt_stroke:
+                self._drawing.add_point(self._scene_pos(e.position()),
+                                        sample.pressure if sample is not None else None)
+            elif isinstance(self._drawing, StrokeItem):
                 self._drawing.add_point(sp)
             else:
                 self._drawing.set_end(self._drawing.mapFromScene(sp), shift)
@@ -522,6 +553,12 @@ class CanvasView(QGraphicsView):
             return
         if e.button() != Qt.LeftButton:
             super().mouseReleaseEvent(e)
+            return
+        if self._wt_erasing:
+            self._wt_erasing = False
+            if self._erased:
+                self.editor.push(RemoveCommand(self.scene(), self._erased, "Erase"))
+            self._erased = []
             return
         if self._crop_drag is not None:
             self._crop_drag = None
@@ -563,8 +600,10 @@ class CanvasView(QGraphicsView):
 
     def _finish_drawing(self) -> None:
         item, self._drawing = self._drawing, None
+        self._wt_stroke = False
         scene = self.scene()
         if isinstance(item, StrokeItem):
+            item.finish()                  # the smoothed line catches up to the pen
             self.editor.push(AddCommand(scene, [item], "Draw"))
             item.set_live(False)           # drawn directly until now; a cached picture from here
             return

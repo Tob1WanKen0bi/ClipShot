@@ -5,9 +5,9 @@ from pathlib import Path
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
                                QFormLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit,
-                               QMessageBox, QPushButton, QWidget)
+                               QPushButton, QWidget)
 
-from . import ffmpeg_setup, media, theme
+from . import ffmpeg_setup, media, theme, wintab
 
 
 def _row(*widgets) -> QWidget:
@@ -89,12 +89,13 @@ class SettingsDialog(QDialog):
             self.tablet.addItem("Wintab – for Wacom with Windows Ink turned off", "wintab")
             self.tablet.setCurrentIndex(max(0, self.tablet.findData(settings.tablet_input)))
             form.addRow("Pen tablet", self.tablet)
-            note = QLabel("Choose Wintab if pen pressure is missing because Windows Ink is "
-                          "turned off in the tablet driver. Applies when ScreenSnap starts.")
-            note.setWordWrap(True)
-            note.setMinimumWidth(380)
-            note.setStyleSheet("color:gray;")
-            form.addRow("", note)
+            self.tablet_note = QLabel()
+            self.tablet_note.setWordWrap(True)
+            self.tablet_note.setMinimumWidth(380)
+            self.tablet_note.setStyleSheet("color:gray;")
+            form.addRow("", self.tablet_note)
+            self.tablet.currentIndexChanged.connect(self._refresh_tablet)
+            self._refresh_tablet()
 
         # --- video
         self.ffmpeg = QLineEdit(settings.ffmpeg_path)
@@ -131,6 +132,17 @@ class SettingsDialog(QDialog):
         if f:
             self.ffmpeg.setText(f)
             self._refresh_video()
+
+    def _refresh_tablet(self) -> None:
+        if self.tablet.currentData() != "wintab":
+            self.tablet_note.setText("Choose Wintab if pen pressure is missing because Windows "
+                                     "Ink is turned off in the tablet driver.")
+            return
+        name = wintab.device_name()
+        self.tablet_note.setText(
+            f"Wintab driver found: {name}. Pressure works with Windows Ink on or off."
+            if name else "No Wintab driver found. It comes with the tablet's driver (e.g. "
+            "Wacom); until then, keep Windows Ink on.")
 
     def _download_ffmpeg(self) -> None:
         ffmpeg_setup.install(self)
@@ -180,9 +192,6 @@ class SettingsDialog(QDialog):
         s.mic_device = self.mic.currentData() or ""
         if self.startup.isChecked() != s.start_with_os:
             s.start_with_os = self.startup.isChecked()
-        if self.tablet is not None and self.tablet.currentData() != s.tablet_input:
-            s.tablet_input = self.tablet.currentData()
-            QMessageBox.information(
-                self, "ScreenSnap", "The new pen tablet setting is used the next time "
-                "ScreenSnap starts. Quit it from its tray icon and start it again.")
+        if self.tablet is not None:
+            s.tablet_input = self.tablet.currentData()      # applied right away by the app
         super().accept()
