@@ -22,10 +22,12 @@ tray when you close the editor, so the hotkeys keep working. Left-click the tray
 capture; middle- or double-click it to open the editor again.
 
 Video recording and export use **ffmpeg**. If it isn't installed, ScreenSnap offers to download
-it the first time you record or export a video (about 115 MB from gyan.dev, the Windows builds
-linked from ffmpeg.org). It checks the download's SHA-256 and keeps ffmpeg in its own folder,
-`%LOCALAPPDATA%\ScreenSnap\ScreenSnap\ffmpeg`. An ffmpeg you installed yourself (for example
-with `winget install Gyan.FFmpeg`) is used instead, and Settings can point to a specific one.
+it the first time you record or export a video: on Windows about 115 MB from gyan.dev, on Linux
+about 150 MB of BtbN's static build from GitHub (both linked from ffmpeg.org). It checks the
+download's SHA-256 and keeps ffmpeg in its own folder, `%LOCALAPPDATA%\ScreenSnap\ScreenSnap\ffmpeg`
+(`~/.local/share/ScreenSnap/ScreenSnap/ffmpeg` on Linux), so no admin rights are needed. An
+ffmpeg you installed yourself (for example with `winget install Gyan.FFmpeg`) is used instead,
+and Settings can point to a specific one.
 
 ## Capturing
 
@@ -124,23 +126,27 @@ Copy or clone the folder, then run once:
 bash install-linux.sh
 ```
 
-It finds a Python 3.10 or newer (Rocky 9's `python3` is 3.9, so it uses `python3.12` or
-`python3.11`; if neither is there it tells you to `sudo dnf install python3.12`), installs
-ScreenSnap's packages into `.venv-linux`, and adds **ScreenSnap** to the application menu. It
-also lists any system packages that are missing, with the `dnf` commands to install them; it
-never runs `sudo` itself:
+It needs **no admin rights**. It uses the newest Python 3.9 or later it finds (Rocky 9's own
+`python3` 3.9 is fine), installs ScreenSnap's packages into `.venv-linux` (about 140 MB, so the
+computer needs internet once), and adds **ScreenSnap** to the application menu. It also lists any
+system packages that are missing, with the `dnf` commands for someone with admin rights; it never
+runs `sudo` itself, and ScreenSnap works without them:
 
-- **Qt libraries**, e.g. `xcb-util-cursor` (from EPEL: `sudo dnf install epel-release`).
-- **ffmpeg** for recording and exporting videos, from RPM Fusion (EPEL's `ffmpeg-free` lacks the
-  H.264 encoder ScreenSnap uses). The automatic ffmpeg download is Windows-only.
-- **xdotool** (optional) so scrolling capture can scroll by itself.
+- **Qt libraries**, e.g. `xcb-util-cursor`, which ScreenSnap's Qt 6 needs on X11 and a Plasma 5
+  desktop may lack. Without admin rights, the setup copies a missing library out of its package
+  (`dnf download`, from the repositories the computer already uses, e.g. EPEL) into
+  `.venv-linux/lib-extra`, and `run.sh` uses it from there; nothing is installed.
+- **ffmpeg** for recording and exporting videos. Without admin rights, let ScreenSnap download
+  it (see [Run](#run)). With them, install RPM Fusion's `ffmpeg` (EPEL's `ffmpeg-free` lacks the
+  H.264 encoder ScreenSnap uses).
+- **xdotool** (optional) so scrolling capture can scroll by itself. Without it you scroll yourself.
 
 Run it again after moving the folder or updating ScreenSnap.
 
 - **Keyboard shortcuts:** Linux has no global hotkey API, so the menu entry has actions instead:
   Capture, Capture previous area, Scrolling capture and Record video. In KDE, open **System
-  Settings › Keyboard › Shortcuts › Add New › Application**, pick ScreenSnap and give the actions
-  keys. `Print` belongs to Spectacle by default, so free it there first. A running ScreenSnap
+  Settings › Keyboard › Shortcuts › Add New › Application** (Plasma 5: **System Settings ›
+  Shortcuts › Shortcuts › Add Application…**), pick ScreenSnap and give the actions keys. `Print` belongs to Spectacle by default, so free it there first. A running ScreenSnap
   picks the action up; pressing the video shortcut again stops a recording. The actions are also
   in the menu entry's right-click menu, and `run.sh --capture | --previous | --scroll | --video`
   works from any launcher.

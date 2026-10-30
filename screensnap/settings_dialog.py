@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from PySide6.QtGui import QKeySequence
@@ -67,8 +68,11 @@ class SettingsDialog(QDialog):
             # no global hotkey API on Linux: the desktop runs the menu entry's actions instead
             for e in (self.hk_capture, self.hk_previous, self.hk_scroll, self.hk_video):
                 form.setRowVisible(e, False)
-            hint.setText("Keyboard shortcuts: in KDE, open <i>System Settings › Keyboard › "
-                         "Shortcuts</i>, choose <i>Add New › Application</i>, pick ScreenSnap and "
+            where = ("<i>System Settings › Shortcuts › Shortcuts</i>, choose <i>Add "
+                     "Application…</i>" if os.environ.get("KDE_SESSION_VERSION") == "5" else
+                     "<i>System Settings › Keyboard › Shortcuts</i>, choose <i>Add New › "
+                     "Application</i>")
+            hint.setText(f"Keyboard shortcuts: in KDE, open {where}, pick ScreenSnap and "
                          "give its actions (Capture, Capture previous area, Scrolling capture, "
                          "Record video) the keys you like. Press the video shortcut again to stop "
                          "a recording.")
@@ -116,8 +120,8 @@ class SettingsDialog(QDialog):
         self.ffmpeg_status.setWordWrap(True)
         self.ffmpeg_status.setStyleSheet("color:gray;")
         self.get_ffmpeg = QPushButton("Download ffmpeg…")
-        self.get_ffmpeg.setToolTip(f"Downloads ffmpeg from gyan.dev ({ffmpeg_setup.SIZE_HINT}) "
-                                   "into ScreenSnap's own folder")
+        self.get_ffmpeg.setToolTip(f"Downloads ffmpeg from {ffmpeg_setup.SOURCE} "
+                                   f"({ffmpeg_setup.SIZE_HINT}) into ScreenSnap's own folder")
         self.get_ffmpeg.clicked.connect(self._download_ffmpeg)
         form.addRow("", _row(self.ffmpeg_status, self.get_ffmpeg))
         self.mic = QComboBox()
@@ -166,14 +170,14 @@ class SettingsDialog(QDialog):
         elif exe:
             self.ffmpeg_status.setText("Found – video recording and export are ready "
                                        "(hover to see where)")
-        elif media.IS_WIN:
+        elif ffmpeg_setup.can_download():
             self.ffmpeg_status.setText("Not installed yet. ScreenSnap offers to download it "
                                        "the first time you record or export a video.")
         else:
             self.ffmpeg_status.setText("ffmpeg not found – video recording is off. On Rocky "
                                        "Linux 9 it comes from RPM Fusion; install-linux.sh shows "
                                        "the commands.")
-        self.get_ffmpeg.setVisible(exe is None and media.IS_WIN)
+        self.get_ffmpeg.setVisible(exe is None and ffmpeg_setup.can_download())
         current = self.mic.currentData() if self.mic.count() else self.settings.mic_device
         self.mic.clear()
         mics = media.list_microphones(exe)

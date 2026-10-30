@@ -1,17 +1,25 @@
 """Getting ffmpeg when it is missing.
 
 ScreenSnap doesn't ship ffmpeg. The first time a recording or an export needs it and none is
-installed, ScreenSnap asks, then downloads the Windows build from gyan.dev (the builds
-ffmpeg.org links to, and what winget installs), checks it against the published SHA-256 and
-unpacks only ffmpeg.exe into its own app data folder. Nothing is installed system-wide.
+installed, ScreenSnap asks, then downloads a build, checks it against the published SHA-256
+and unpacks only the ffmpeg program into its own app data folder. Nothing is installed
+system-wide, so no admin rights are needed.
+
+- Windows: the gyan.dev build (the one ffmpeg.org links to, and what winget installs).
+- Linux (x86-64 and ARM64): BtbN's static build from GitHub (also linked from ffmpeg.org),
+  which has what recording needs (x11grab, PulseAudio, H.264) and runs on glibc 2.28+,
+  e.g. Rocky Linux 8 and 9.
 """
 from __future__ import annotations
 
 import hashlib
+import lzma
 import os
+import platform
 import re
 import shutil
 import subprocess
+import tarfile
 import zipfile
 
 from PySide6.QtCore import Qt, QTimer, QUrl
@@ -22,10 +30,41 @@ from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QMess
 
 from . import media
 
-ZIP_URL = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
-SHA_URL = ZIP_URL + ".sha256"
-SIZE_HINT = "about 115 MB"
-SELF_INSTALL = "winget install Gyan.FFmpeg"
+WIN_URL = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+LINUX_URL = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
+LINUX_BUILD = {"x86_64": "linux64", "amd64": "linux64", "aarch64": "linuxarm64",
+               "arm64": "linuxarm64"}.get(platform.machine().lower())
+if media.IS_WIN:
+    CHECKSUM_URL = WIN_URL + ".sha256"
+    SOURCE, SIZE_HINT = "gyan.dev", "about 115 MB"
+    SELF_INSTALL = "winget install Gyan.FFmpeg"
+else:
+    CHECKSUM_URL = LINUX_URL + "checksums.sha256"   # lists every build with its SHA-256
+    SOURCE, SIZE_HINT = "GitHub", "about 150 MB"
+    SELF_INSTALL = "your package manager (on Rocky Linux 9: ffmpeg from RPM Fusion)"
+
+
+def can_download() -> bool:
+    return media.IS_WIN or LINUX_BUILD is not None
+
+
+def pick_build(checksums: str) -> tuple[str, str] | None:
+    """(SHA-256, URL) of the build to download, read from the published checksum file."""
+    if media.IS_WIN:
+        m = re.search(r"\b[0-9a-fA-F]{64}\b", checksums)
+        return (m.group(0).lower(), WIN_URL) if m else None
+    # newest release build, e.g. "ffmpeg-n9.0-latest-linux64-gpl-9.0.tar.xz" (not master,
+    # not the -shared variant, which needs its libraries next to it)
+    pattern = (r"^([0-9a-fA-F]{64})\s+\*?(ffmpeg-n(\d+)\.(\d+)-latest-"
+               + re.escape(LINUX_BUILD or "?") + r"-gpl-[\d.]+\.tar\.xz)\s*$")
+    best = None
+    for m in re.finditer(pattern, checksums, re.M):
+        version = (int(m.group(3)), int(m.group(4)))
+        if best is None or version > best[0]:
+            best = (version, m.group(1).lower(), m.group(2))
+    if best is None:
+        return None
+    return best[1], CHECKSUM_URL.rsplit("/", 1)[0] + "/" + best[2]
 
 
 def ensure_ffmpeg(settings, parent=None, purpose: str = "record and export videos") -> str | None:
@@ -34,7 +73,7 @@ def ensure_ffmpeg(settings, parent=None, purpose: str = "record and export video
     exe = media.find_ffmpeg(settings.ffmpeg_path)
     if exe:
         return exe
-    if not media.IS_WIN:
+    if not can_download():
         QMessageBox.information(parent, "ScreenSnap", media.INSTALL_HINT)
         return None
     if not ask_install(parent, purpose):
@@ -48,9 +87,9 @@ def ask_install(parent, purpose: str) -> bool:
     box.setIcon(QMessageBox.Question)
     box.setText(f"ScreenSnap needs ffmpeg to {purpose}.")
     box.setInformativeText(
-        f"ffmpeg is free. ScreenSnap can download it for you now ({SIZE_HINT}, from gyan.dev) "
-        "and keep it in its own folder; nothing else on your PC changes.\n\n"
-        f"You can also install it yourself with:  {SELF_INSTALL}")
+        f"ffmpeg is free. ScreenSnap can download it for you now ({SIZE_HINT}, from {SOURCE}) "
+        "and keep it in its own folder; nothing else on your computer changes, and no admin "
+        f"rights are needed.\n\nYou can also install it yourself with:  {SELF_INSTALL}")
     install_btn = box.addButton("Download and install", QMessageBox.AcceptRole)
     box.addButton(QMessageBox.Cancel)
     box.setDefaultButton(install_btn)
@@ -94,10 +133,12 @@ class DownloadDialog(QDialog):
         self._file = None
         self._expected = ""
         self.dir = media.managed_dir()
-        self.part = self.dir / "download.zip.part"
+        self.part = self.dir / "download.part"
+        self.exe_name = "ffmpeg.exe" if media.IS_WIN else "ffmpeg"
+        self.new = self.dir / ("ffmpeg-new.exe" if media.IS_WIN else "ffmpeg-new")
 
         lay = QVBoxLayout(self)
-        self.label = QLabel("Connecting to gyan.dev …")
+        self.label = QLabel(f"Connecting to {SOURCE} …")
         self.bar = QProgressBar()
         self.bar.setRange(0, 0)
         self.bar.setTextVisible(False)
@@ -112,13 +153,14 @@ class DownloadDialog(QDialog):
 
         _use_system_proxy()
         self.net = QNetworkAccessManager(self)
+        # gyan.dev and GitHub answer with a redirect to the file. Set on the manager, not as a
+        # request attribute: PySide 6.9 (what Rocky 9's Python 3.9 gets) loses the attribute.
+        self.net.setRedirectPolicy(QNetworkRequest.NoLessSafeRedirectPolicy)
         QTimer.singleShot(0, self._start)
 
     # ------------------------------------------------------------ steps
     def _get(self, url: str) -> QNetworkReply:
         req = QNetworkRequest(QUrl(url))
-        req.setAttribute(QNetworkRequest.RedirectPolicyAttribute,
-                         QNetworkRequest.NoLessSafeRedirectPolicy)
         req.setHeader(QNetworkRequest.UserAgentHeader, "ScreenSnap")
         self._reply = self.net.get(req)
         return self._reply
@@ -131,26 +173,26 @@ class DownloadDialog(QDialog):
         except OSError as err:
             self._fail(str(err))
             return
-        self._get(SHA_URL).finished.connect(self._got_checksum)
+        self._get(CHECKSUM_URL).finished.connect(self._got_checksum)
 
     def _got_checksum(self) -> None:
         reply = self._reply
         if reply is None or self._failed(reply):
             return
-        m = re.search(r"\b[0-9a-fA-F]{64}\b", bytes(reply.readAll()).decode("ascii", "replace"))
+        build = pick_build(bytes(reply.readAll()).decode("ascii", "replace"))
         reply.deleteLater()
         self._reply = None
-        if not m:
+        if not build:
             self._fail("The checksum of the download could not be read.")
             return
-        self._expected = m.group(0).lower()
+        self._expected, url = build
         try:
             self._file = open(self.part, "wb")
         except OSError as err:
             self._fail(str(err))
             return
         self.label.setText("Downloading ffmpeg …")
-        reply = self._get(ZIP_URL)
+        reply = self._get(url)
         reply.readyRead.connect(self._write)
         reply.downloadProgress.connect(self._progress)
         reply.finished.connect(self._downloaded)
@@ -184,7 +226,8 @@ class DownloadDialog(QDialog):
             return
         try:
             self.result_path = self._unpack()
-        except (OSError, ValueError, zipfile.BadZipFile, subprocess.SubprocessError) as err:
+        except (OSError, ValueError, EOFError, zipfile.BadZipFile, tarfile.TarError,
+                lzma.LZMAError, subprocess.SubprocessError) as err:
             self._fail(str(err))
             return
         self.accept()
@@ -196,27 +239,50 @@ class DownloadDialog(QDialog):
                 digest.update(chunk)
         if digest.hexdigest() != self._expected:
             raise ValueError("The download is damaged (its checksum does not match).")
-        new = self.dir / "ffmpeg-new.exe"
+        if media.IS_WIN:
+            self._unzip()
+        else:
+            self._untar()
+        r = subprocess.run([str(self.new), "-hide_banner", "-version"], capture_output=True,
+                           timeout=30, creationflags=media.NO_WINDOW)
+        if r.returncode != 0:
+            self.new.unlink(missing_ok=True)
+            raise ValueError("The downloaded ffmpeg does not start.")
+        exe = self.dir / self.exe_name
+        os.replace(self.new, exe)
+        self.part.unlink(missing_ok=True)
+        return str(exe)
+
+    def _unzip(self) -> None:
         with zipfile.ZipFile(self.part) as z:
             names = z.namelist()
             member = next((n for n in names if n.lower().endswith("/bin/ffmpeg.exe")), None)
             if member is None:
                 raise ValueError("The download has no ffmpeg.exe in it.")
-            with z.open(member) as src, open(new, "wb") as dst:
+            with z.open(member) as src, open(self.new, "wb") as dst:
                 shutil.copyfileobj(src, dst, 1 << 20)
-            lic = next((n for n in names if n.lower().rsplit("/", 1)[-1] in
-                        ("license", "license.txt")), None)
+            lic = next((n for n in names if _is_license(n)), None)
             if lic:
                 (self.dir / "LICENSE.txt").write_bytes(z.read(lic))
-        r = subprocess.run([str(new), "-hide_banner", "-version"], capture_output=True,
-                           timeout=30, creationflags=media.NO_WINDOW)
-        if r.returncode != 0:
-            new.unlink(missing_ok=True)
-            raise ValueError("The downloaded ffmpeg does not start.")
-        exe = self.dir / "ffmpeg.exe"
-        os.replace(new, exe)
-        self.part.unlink(missing_ok=True)
-        return str(exe)
+
+    def _untar(self) -> None:
+        """Only bin/ffmpeg and the licence come out, written by us: nothing in the archive
+        decides where files go."""
+        found = False
+        with tarfile.open(self.part, "r:xz") as t:
+            for m in t:                # one pass: an .xz archive can't seek back cheaply
+                if not m.isfile():
+                    continue
+                if m.name.endswith("/bin/ffmpeg"):
+                    with t.extractfile(m) as src, open(self.new, "wb") as dst:
+                        shutil.copyfileobj(src, dst, 1 << 20)
+                    found = True
+                elif _is_license(m.name) and m.size < 1 << 20:
+                    with t.extractfile(m) as src:
+                        (self.dir / "LICENSE.txt").write_bytes(src.read())
+        if not found:
+            raise ValueError("The download has no ffmpeg in it.")
+        os.chmod(self.new, 0o755)
 
     # ------------------------------------------------------------ ending
     def _failed(self, reply: QNetworkReply) -> bool:
@@ -241,8 +307,12 @@ class DownloadDialog(QDialog):
             self._file.close()
             self._file = None
         self.part.unlink(missing_ok=True)
-        (self.dir / "ffmpeg-new.exe").unlink(missing_ok=True)
+        self.new.unlink(missing_ok=True)
 
     def reject(self) -> None:          # Cancel button, Esc or closing the window
         self._stop()
         super().reject()
+
+
+def _is_license(name: str) -> bool:
+    return name.lower().rsplit("/", 1)[-1] in ("license", "license.txt")
