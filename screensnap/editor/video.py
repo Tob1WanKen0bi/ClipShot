@@ -5,9 +5,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QPointF, QProcess, QRectF, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QPainter, QPalette, QPen
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel, QMessageBox,
-                               QProgressDialog, QPushButton, QSizePolicy, QToolButton,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QBoxLayout, QComboBox, QFileDialog, QHBoxLayout, QLabel,
+                               QMessageBox, QProgressDialog, QPushButton, QSizePolicy,
+                               QToolButton, QVBoxLayout, QWidget)
 
 try:
     from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
@@ -119,6 +119,20 @@ class Timeline(QWidget):
         self._drag = None
 
 
+class HintLabel(QLabel):
+    """One line of text that ends in … instead of holding the window wide."""
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, super().minimumSizeHint().height())
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        r = self.contentsRect()
+        text = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, r.width())
+        self.style().drawItemText(p, r, int(self.alignment()), self.palette(), self.isEnabled(),
+                                  text, self.foregroundRole())
+
+
 class VideoPage(QWidget):
     exported = Signal(Path)
 
@@ -167,9 +181,10 @@ class VideoPage(QWidget):
         row.addWidget(self.timeline, 1)
         row.addWidget(self.time)
         lay.addLayout(row)
+        self.seek_row = row
 
         row2 = QHBoxLayout()
-        self.trim_label = QLabel()
+        self.trim_label = HintLabel()
         self.trim_label.setStyleSheet("color:gray;")
         set_in = QPushButton("[  Start here")
         set_in.setToolTip("Make the frame on screen the first frame of the export ( [ )")
@@ -205,15 +220,46 @@ class VideoPage(QWidget):
         self.gif_btn = QPushButton("Export GIF…")
         self.mp4_btn.clicked.connect(lambda: self.export("mp4"))
         self.gif_btn.clicked.connect(lambda: self.export("gif"))
-        row2.addWidget(QLabel("GIF:"))
-        row2.addWidget(self.gif_fps)
-        row2.addWidget(self.gif_width)
-        row2.addSpacing(12)
-        row2.addWidget(self.mp4_btn)
-        row2.addWidget(self.gif_btn)
-        lay.addLayout(row2)
+        row3 = QHBoxLayout()
+        row3.addWidget(QLabel("GIF:"))
+        row3.addWidget(self.gif_fps)
+        row3.addWidget(self.gif_width)
+        row3.addSpacing(12)
+        row3.addWidget(self.mp4_btn)
+        row3.addWidget(self.gif_btn)
+        # trim and export controls side by side; in a narrow window export goes below
+        self.controls = QBoxLayout(QBoxLayout.LeftToRight)
+        self.controls.addLayout(row2, 1)
+        self.controls.addLayout(row3)
+        self.controls.setAlignment(row3, Qt.AlignRight)
+        self.trim_row, self.export_row = row2, row3
+        lay.addLayout(self.controls)
         self.refresh_icons()
         self._trimmed(0, 0)
+
+    def minimumSizeHint(self) -> QSize:
+        # as narrow as with export below, even while it is beside: the page shares a stack
+        # with the canvas, so its minimum width holds the editor wide while an image is open
+        size = super().minimumSizeHint()
+        lay = self.layout()
+        m = lay.contentsMargins()
+        rows = (lay.itemAt(0), self.seek_row, self.trim_row, self.export_row)
+        size.setWidth(max(r.minimumSize().width() for r in rows) + m.left() + m.right())
+        return size
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._fit_controls()
+
+    def _fit_controls(self) -> None:
+        m = self.layout().contentsMargins()
+        room = self.width() - m.left() - m.right()
+        need = (self.trim_row.sizeHint().width() + self.controls.spacing()
+                + self.export_row.sizeHint().width())
+        direction = QBoxLayout.LeftToRight if room >= need else QBoxLayout.TopToBottom
+        if self.controls.direction() != direction:
+            self.controls.setDirection(direction)
+            self.layout().activate()           # now, not after a frame with overlapping rows
 
     def refresh_icons(self) -> None:
         playing = self.player is not None and \
@@ -358,6 +404,7 @@ class VideoPage(QWidget):
         else:
             self.trim_label.setText("Space play/pause  ·  ← → one frame  ·  Shift+← → one second"
                                     "  ·  [ ] set start and end")
+        self._fit_controls()                   # the text's length decides if export fits beside
 
     def _reset_trim(self) -> None:
         self.timeline.set_duration(self.timeline.duration)
