@@ -110,38 +110,45 @@ def icon(name: str, color: QColor | str | None = None, underline: QColor | str |
     return ic
 
 
+APP_ICON_SIZES = (16, 20, 24, 32, 48, 64, 128, 256)     # 20: tray and title bar at 125 %
+
+
 def app_icon() -> QIcon:
     ic = QIcon()
-    for size in (16, 24, 32, 48, 64, 128, 256):
+    for size in APP_ICON_SIZES:
         ic.addPixmap(QPixmap.fromImage(app_icon_image(size)))
     return ic
 
 
 def app_icon_image(size: int) -> QImage:
+    """Frameless viewfinder: gradient corner brackets around a lens dot."""
     img = QImage(size, size, QImage.Format_ARGB32_Premultiplied)
     img.fill(Qt.transparent)
     p = QPainter(img)
     p.setRenderHint(QPainter.Antialiasing)
     s = size / 64.0
     grad = QLinearGradient(0, 0, size, size)
-    grad.setColorAt(0, QColor("#ff9a3d"))
-    grad.setColorAt(1, QColor("#e2541b"))
+    grad.setColorAt(0, QColor("#ffb020"))
+    grad.setColorAt(1, QColor("#f0441e"))
+    if size <= 24:
+        # tray sizes: whole-pixel strokes and square corners stay sharp
+        w = max(2, round(8 * s))
+        lo, hi, arm, bend = w / 2, size - w / 2, max(4, round(17 * s)), 0
+        pen = QPen(grad, w, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin)
+        r = max(3.0, 11 * s)
+    else:
+        lo, hi, arm, bend = 8 * s, 56 * s, 16 * s, 8 * s
+        pen = QPen(grad, 8 * s, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+        r = 11 * s
+    path = QPainterPath()
+    for x, y, dx, dy in ((lo, lo, 1, 1), (hi, lo, -1, 1), (hi, hi, -1, -1), (lo, hi, 1, -1)):
+        path.moveTo(x, y + dy * arm)
+        path.lineTo(x, y + dy * bend)
+        path.quadTo(x, y, x + dx * bend, y)
+        path.lineTo(x + dx * arm, y)
+    p.strokePath(path, pen)
     p.setPen(Qt.NoPen)
     p.setBrush(grad)
-    p.drawRoundedRect(QRectF(2 * s, 2 * s, 60 * s, 60 * s), 14 * s, 14 * s)
-    pen = QPen(QColor("white"), 5 * s, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
-    p.setPen(pen)
-    path = QPainterPath()
-    for (x1, y1), (x2, y2), (x3, y3) in (((14, 24), (14, 14), (24, 14)),
-                                         ((40, 14), (50, 14), (50, 24)),
-                                         ((50, 40), (50, 50), (40, 50)),
-                                         ((24, 50), (14, 50), (14, 40))):
-        path.moveTo(x1 * s, y1 * s)
-        path.lineTo(x2 * s, y2 * s)
-        path.lineTo(x3 * s, y3 * s)
-    p.drawPath(path)
-    p.setBrush(QColor("white"))
-    p.setPen(Qt.NoPen)
-    p.drawEllipse(QRectF(26 * s, 26 * s, 12 * s, 12 * s))
+    p.drawEllipse(QRectF(size / 2 - r, size / 2 - r, 2 * r, 2 * r))
     p.end()
     return img
