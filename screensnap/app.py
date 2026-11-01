@@ -377,7 +377,19 @@ def _send_to_running(cmd: str) -> bool:
     return True
 
 
+def _keep_none_alive() -> None:
+    """PySide6 6.12 loses a reference to None on every call that returns nothing. Python
+    3.12+ never frees None; older ones abort after a few thousand calls ("Fatal Python error:
+    none_dealloc"). requirements.txt keeps 6.12 off them, this covers setups made before."""
+    import PySide6
+    if sys.version_info < (3, 12) and PySide6.__version_info__ >= (6, 12):
+        import ctypes
+        # what Python 3.12 does: a count too high to ever reach zero (ob_refcnt comes first)
+        ctypes.c_ssize_t.from_address(id(None)).value += 1 << 40
+
+
 def main(argv: list[str] | None = None) -> int:
+    _keep_none_alive()
     parser = argparse.ArgumentParser(prog="screensnap")
     g = parser.add_mutually_exclusive_group()
     g.add_argument("--capture", action="store_true", help="start a region/window capture")

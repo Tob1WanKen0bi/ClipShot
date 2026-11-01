@@ -36,13 +36,13 @@ def copy_file_to_clipboard(path: Path) -> None:
 
 
 def _video_badge(img: QImage | None, size: QSize) -> QPixmap:
+    has_frame = img is not None and not img.isNull()
     pm = QPixmap(size)
-    pm.fill(QColor(40, 40, 40))
+    pm.fill(Qt.transparent if has_frame else QColor(40, 40, 40))   # before painting starts
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    if img is not None and not img.isNull():
+    if has_frame:
         scaled = img.scaled(size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        pm.fill(Qt.transparent)
         x, y = (size.width() - scaled.width()) // 2, (size.height() - scaled.height()) // 2
         p.drawImage(x, y, scaled)
     c = QPointF(size.width() / 2, size.height() / 2)
