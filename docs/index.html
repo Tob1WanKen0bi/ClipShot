@@ -1,0 +1,957 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScreenSnap – screenshots and screen recordings, marked up in seconds</title>
+<meta name="description" content="ScreenSnap takes screenshots and screen recordings with one key, then opens them in a simple editor for arrows, text, numbered steps and blurring. For Windows 11 and Linux.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fbfbfc" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1014" media="(prefers-color-scheme: dark)">
+<!-- The logo is this one file: replace assets/logo.png to change it everywhere. -->
+<link rel="icon" type="image/png" href="assets/logo.png">
+<link rel="apple-touch-icon" href="assets/logo.png">
+<link rel="stylesheet" href="style.css">
+<script>
+  // a theme picked earlier with the header button, applied before the page paints
+  try {
+    var t = localStorage.getItem("screensnap-theme");
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
+<script src="script.js" defer></script>
+</head>
+<body>
+<!-- ScreenSnap's own toolbar icons (screensnap/icons.py), plus a few for this page -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-capture" viewBox="0 0 24 24"><path d="M3 8V4.5A1.5 1.5 0 014.5 3H8M16 3h3.5A1.5 1.5 0 0121 4.5V8M21 16v3.5a1.5 1.5 0 01-1.5 1.5H16M8 21H4.5A1.5 1.5 0 013 19.5V16"/><circle cx="12" cy="12" r="3.5"/></symbol>
+    <symbol id="i-scroll" viewBox="0 0 24 24"><rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M12 7v10"/><path d="M9 14l3 3 3-3"/></symbol>
+    <symbol id="i-record" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4" fill="currentColor"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21M8.5 21h7"/></symbol>
+    <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 15V3.5M7.5 8L12 3.5 16.5 8"/><path d="M4.5 13v5.5A1.5 1.5 0 006 20h12a1.5 1.5 0 001.5-1.5V13"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M16.5 3.5l4 4L8 20l-5 1 1-5z"/><path d="M14 6l4 4"/></symbol>
+    <symbol id="i-highlighter" viewBox="0 0 24 24"><path d="M15 4l5 5-8.5 8.5h-4v-4z"/><path d="M7.5 17.5L5 20h-3"/><path d="M12.5 6.5l5 5"/></symbol>
+    <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 012.8 0l3.2 3.2a2 2 0 010 2.8L12 20H8.5l-4-4a.4.4 0 010-.5z"/><path d="M9 11l5.5 5.5"/></symbol>
+    <symbol id="i-select" viewBox="0 0 24 24"><path d="M5 3l14 8-6.5 1.5L9.5 19z"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 19L19 5"/><path d="M9 5h10v10"/></symbol>
+    <symbol id="i-line" viewBox="0 0 24 24"><path d="M5 19L19 5"/></symbol>
+    <symbol id="i-rect" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="1.5"/></symbol>
+    <symbol id="i-ellipse" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="7"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6V4.5h14V6"/><path d="M12 4.5v15"/><path d="M9 19.5h6"/></symbol>
+    <symbol id="i-step" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10.5 9l2-1.5v9"/></symbol>
+    <symbol id="i-blur" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="1.5"/><path d="M3.5 9.2h17M3.5 14.8h17M9.2 3.5v17M14.8 3.5v17"/></symbol>
+    <symbol id="i-crop" viewBox="0 0 24 24"><path d="M6 2v16h16"/><path d="M2 6h16v16"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 014.5 5H9l2 2.5h8.5A1.5 1.5 0 0121 9v9.5a1.5 1.5 0 01-1.5 1.5h-15A1.5 1.5 0 013 18.5z"/></symbol>
+    <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 000 17z" fill="currentColor"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M19.04 10.48 L21.54 10.95 L21.54 13.05 L19.04 13.52 L18.05 15.91 L19.49 18.00 L18.00 19.49 L15.91 18.05 L13.52 19.04 L13.05 21.54 L10.95 21.54 L10.48 19.04 L8.09 18.05 L6.00 19.49 L4.51 18.00 L5.95 15.91 L4.96 13.52 L2.46 13.05 L2.46 10.95 L4.96 10.48 L5.95 8.09 L4.51 6.00 L6.00 4.51 L8.09 5.95 L10.48 4.96 L10.95 2.46 L13.05 2.46 L13.52 4.96 L15.91 5.95 L18.00 4.51 L19.49 6.00 L18.05 8.09Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 8.5V5a1.5 1.5 0 00-1.5-1.5H5A1.5 1.5 0 003.5 5v9A1.5 1.5 0 005 15.5h3.5"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3.5h11l4.5 4.5v11a1.5 1.5 0 01-1.5 1.5H5A1.5 1.5 0 013.5 19V5A1.5 1.5 0 015 3.5z"/><path d="M7.5 3.5v5h8v-5"/><rect x="7" y="13" width="10" height="7.5"/></symbol>
+    <symbol id="i-drag" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.5 12.5l5 5L19.5 7"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0113.7-5.6L20 8.5"/><path d="M20 4v4.5h-4.5"/><path d="M20 12a8 8 0 01-13.7 5.6L4 15.5"/><path d="M4 20v-4.5h4.5"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.6v.4"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0012 3z"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.5-3.2 8-7.5 9.5-4.3-1.5-7.5-5-7.5-9.5V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.5M9.5 10h.5M13 10h.5M16.5 10h.5M7.5 14h9"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5"/></symbol>
+    <symbol id="i-windows" viewBox="0 0 24 24"><path d="M3.5 5.6l7-1v7h-7zM13 4.2l7.5-1.1v8.4H13zM3.5 13h7v7l-7-1zM13 13h7.5v8.4L13 20.3z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  </defs>
+</svg>
+
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="#top"><img src="assets/logo.png" alt="" width="34" height="34">ScreenSnap</a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#get-started">Get started</a>
+      <a href="#guides">How-to</a>
+      <a href="#shortcuts">Shortcuts</a>
+      <a href="#settings">Settings</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <button class="theme-toggle" type="button" aria-label="Switch to dark theme" title="Light or dark">
+      <svg class="icon"><use href="#i-theme"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- ================================================================= hero -->
+<section class="hero" id="top">
+  <div class="container">
+    <span class="eyebrow"><svg class="icon"><use href="#i-capture"/></svg>Screenshots and screen recordings for Windows and Linux</span>
+    <h1><span class="nowrap">Capture it.</span> <span class="nowrap">Mark it up.</span><br> <span class="accent nowrap">Share it.</span></h1>
+    <p class="lead">Press one key to grab any part of your screen or record a video of it.
+      ScreenSnap opens the result in a simple editor where you add arrows, text, numbered steps and
+      highlights, or blur out private details. It works like SnagIt, with an editor that feels like
+      the Windows Snipping Tool.</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="#get-started">Get started</a>
+      <a class="btn btn-secondary" href="#features">See what it can do</a>
+    </div>
+    <ul class="hero-meta">
+      <li><svg class="icon"><use href="#i-check"/></svg>Windows 11 and Linux</li>
+      <li><svg class="icon"><use href="#i-check"/></svg>No admin rights needed</li>
+      <li><svg class="icon"><use href="#i-check"/></svg>Saved and copied automatically</li>
+    </ul>
+    <figure class="shot hero-shot">
+      <a class="zoom only-light" href="img/editor-light.webp"><img src="img/editor-light.webp" width="1525" height="950" alt="The ScreenSnap editor showing a screenshot of a dashboard, marked up with numbered steps, an arrow, a text label, a rectangle, a circled number, a highlight and a blurred column of email addresses. A row of recent captures runs along the bottom."></a>
+      <a class="zoom only-dark" href="img/editor-dark.webp"><img src="img/editor-dark.webp" width="1525" height="950" alt="The ScreenSnap editor in dark mode with the same marked-up dashboard screenshot." loading="lazy"></a>
+    </figure>
+  </div>
+</section>
+
+<!-- ================================================================= basics -->
+<section class="alt" id="basics">
+  <div class="container">
+    <div class="section-head center">
+      <span class="kicker">The basics</span>
+      <h2>Three steps, a few seconds</h2>
+      <p>No menus to dig through. Once ScreenSnap is running, everything starts with a key press.</p>
+    </div>
+    <ol class="quick">
+      <li>
+        <span class="badge-icon"><svg class="icon"><use href="#i-keyboard"/></svg></span>
+        <h3>Press <kbd>Print</kbd></h3>
+        <p>The screen freezes so nothing changes while you choose. (On Linux you pick your own
+          shortcut; see <a href="#get-started">Get started</a>.)</p>
+      </li>
+      <li>
+        <span class="badge-icon"><svg class="icon"><use href="#i-capture"/></svg></span>
+        <h3>Drag or click</h3>
+        <p>Drag a box around what you need, or click a window to take all of it. Press
+          <kbd>Esc</kbd> if you change your mind.</p>
+      </li>
+      <li>
+        <span class="badge-icon"><svg class="icon"><use href="#i-pen"/></svg></span>
+        <h3>Mark it up and share</h3>
+        <p>The picture is already saved and copied. Paste it into a chat or email right away, or
+          add arrows and notes first.</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- ================================================================= features -->
+<section id="features">
+  <div class="container">
+    <div class="section-head center">
+      <span class="kicker">Features</span>
+      <h2>Everything you need to show what's on your screen</h2>
+      <p>From a quick snip to a long web page or a narrated video.</p>
+    </div>
+    <div class="features">
+      <a class="feature" href="#capture">
+        <span class="badge-icon"><svg class="icon"><use href="#i-capture"/></svg></span>
+        <h3>Region, window or element</h3>
+        <p>Drag any area, click a window, or use the mouse wheel to pick a single panel or button. A magnifier helps you hit the exact pixel.</p>
+        <span class="more">How it works →</span>
+      </a>
+      <a class="feature" href="#previous">
+        <span class="badge-icon"><svg class="icon"><use href="#i-repeat"/></svg></span>
+        <h3>Capture previous area</h3>
+        <p>Take the same area again with one key, for before-and-after shots or a series of steps.</p>
+        <span class="more">How it works →</span>
+      </a>
+      <a class="feature" href="#scrolling">
+        <span class="badge-icon"><svg class="icon"><use href="#i-scroll"/></svg></span>
+        <h3>Scrolling capture</h3>
+        <p>ScreenSnap scrolls a long page for you and stitches it into one tall picture.</p>
+        <span class="more">How it works →</span>
+      </a>
+      <a class="feature" href="#recording">
+        <span class="badge-icon"><svg class="icon"><use href="#i-record"/></svg></span>
+        <h3>Screen recording</h3>
+        <p>Record an area, a window or the whole screen as a video, with your microphone if you like.</p>
+        <span class="more">How it works →</span>
+      </a>
+      <a class="feature" href="#video">
+        <span class="badge-icon"><svg class="icon"><use href="#i-film"/></svg></span>
+        <h3>Trim, MP4 and GIF</h3>
+        <p>Cut off the start and end of a recording, then save it as an MP4 video or an animated GIF.</p>
+        <span class="more">How it works →</span>
+      </a>
+      <a class="feature" href="#editor">
+        <span class="badge-icon"><svg class="icon"><use href="#i-pen"/></svg></span>
+        <h3>Mark-up tools</h3>
+        <p>Pen, highlighter, arrows, shapes, text, numbered steps, blur and crop. Everything stays editable.</p>
+        <span class="more">How it works →</span>
+      </a>
+      <a class="feature" href="#library">
+        <span class="badge-icon"><svg class="icon"><use href="#i-folder"/></svg></span>
+        <h3>All your captures at hand</h3>
+        <p>Your recent screenshots and videos wait in a strip along the bottom of the editor. One click opens any of them.</p>
+        <span class="more">How it works →</span>
+      </a>
+      <a class="feature" href="#themes">
+        <span class="badge-icon"><svg class="icon"><use href="#i-theme"/></svg></span>
+        <h3>Light and dark</h3>
+        <p>Pick light or dark, or let ScreenSnap follow your Windows setting.</p>
+        <span class="more">See both →</span>
+      </a>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================= tour -->
+<section class="alt" id="tour" aria-label="A closer look">
+  <div class="container">
+
+    <article class="tour" id="capture">
+      <div class="tour-text">
+        <span class="badge-icon"><svg class="icon"><use href="#i-capture"/></svg></span>
+        <h3>Capture exactly what you mean</h3>
+        <p>When you press <kbd>Print</kbd>, the screen freezes and dims. Whatever you point at lights
+          up with an orange frame, and its size shows in the corner.</p>
+        <ul class="ticks">
+          <li><strong>Drag</strong> a box to capture any area.</li>
+          <li><strong>Click</strong> to capture the window under the mouse.</li>
+          <li><strong>Turn the mouse wheel</strong> to step from the window down to a single part of it, such as a panel, a toolbar or a button, and back up.</li>
+          <li>The <strong>magnifier</strong> next to the cursor shows the pixels up close, with their position and colour code.</li>
+          <li><kbd>Enter</kbd> takes the whole screen. <kbd>Esc</kbd> or a right-click cancels.</li>
+        </ul>
+      </div>
+      <figure class="shot">
+        <a class="zoom" href="img/capture-overlay.webp"><img src="img/capture-overlay.webp" width="1280" height="720" loading="lazy" alt="The frozen, dimmed screen during a capture. A chart panel inside a window is outlined in orange with its size, 950 by 644, shown above it. Dashed crosshair lines meet at the cursor, where a magnifier shows enlarged pixels, the position and the colour code. A hint bar at the top explains drag, click, mouse wheel and Esc."></a>
+      </figure>
+    </article>
+
+    <article class="tour reverse" id="previous">
+      <div class="tour-text">
+        <span class="badge-icon"><svg class="icon"><use href="#i-repeat"/></svg></span>
+        <h3>The same area again, with one key</h3>
+        <p>Documenting several steps, or showing a before and an after? <kbd>Ctrl</kbd>&nbsp;<kbd>Shift</kbd>&nbsp;<kbd>Print</kbd>
+          captures exactly the area of your last screenshot, without selecting it again.</p>
+        <ul class="ticks">
+          <li>Also in the menu of the small arrow beside <strong>Capture</strong>, and in the tray icon's menu.</li>
+          <li>The same menu sets a <strong>delay of 1 to 5 seconds</strong>, so you can open a menu or hover over something before the picture is taken.</li>
+          <li>Before your first screenshot there is nothing to repeat, so you simply choose an area as usual.</li>
+        </ul>
+      </div>
+      <figure class="shot plain">
+        <a class="zoom" href="img/capture-menu.webp"><img src="img/capture-menu.webp" width="560" height="277" loading="lazy" alt="The menu of the arrow beside the Capture button: Capture previous area with the shortcut Ctrl+Shift+Print, then No delay (ticked) and 1 to 5 second delays."></a>
+      </figure>
+    </article>
+
+    <article class="tour" id="scrolling">
+      <div class="tour-text">
+        <span class="badge-icon"><svg class="icon"><use href="#i-scroll"/></svg></span>
+        <h3>Long pages in one picture</h3>
+        <p>A web page, a chat history or a long document rarely fits on the screen. Press
+          <kbd>Ctrl</kbd>&nbsp;<kbd>Print</kbd>, then drag over the part that scrolls (or click the window).
+          ScreenSnap scrolls it for you and joins everything into one tall image.</p>
+        <ul class="ticks">
+          <li>It stops by itself at the bottom, or click <strong>Done</strong> whenever you have enough.</li>
+          <li>Turn off <strong>Auto-scroll</strong> on the bar to scroll yourself, at your own pace.</li>
+        </ul>
+        <div class="scroll-result">
+          <p class="scroll-label"><svg class="icon"><use href="#i-scroll"/></svg>The finished capture. Scroll inside the box.</p>
+          <div class="shot plain scroll-box" tabindex="0" role="region" aria-label="Example of a finished scrolling capture">
+            <img src="img/scroll-result.webp" width="900" height="1853" loading="lazy" alt="A help article captured from top to bottom as one tall picture.">
+          </div>
+        </div>
+      </div>
+      <figure class="shot">
+        <a class="zoom" href="img/scroll.webp"><img src="img/scroll.webp" width="1280" height="720" loading="lazy" alt="A scrolling capture in progress: the page area of a browser window has an orange frame, and a dark bar below it reads Captured 2492 px, with an Auto-scroll checkbox and Done and Cancel buttons."></a>
+      </figure>
+    </article>
+
+    <article class="tour reverse" id="recording">
+      <div class="tour-text">
+        <span class="badge-icon"><svg class="icon"><use href="#i-record"/></svg></span>
+        <h3>Record your screen, with sound if you like</h3>
+        <p>Press <kbd>Shift</kbd>&nbsp;<kbd>Print</kbd>, then drag an area, click a window, or press <kbd>Enter</kbd>
+          for the whole screen. A small bar appears below it.</p>
+        <ul class="ticks">
+          <li>Tick <strong>Microphone</strong> to record your voice, then click <strong>Record</strong>.</li>
+          <li>Click <strong>Stop</strong>, or press <kbd>Shift</kbd>&nbsp;<kbd>Print</kbd> again, to finish. <strong>Discard</strong> throws the recording away.</li>
+          <li>The frame and the bar never show up in the video.</li>
+          <li>The video is saved as an MP4 file and opens in the editor, ready to trim.</li>
+        </ul>
+        <figure class="shot plain inline-shot">
+          <img src="img/record-bar.webp" width="317" height="47" loading="lazy" alt="The recording bar while recording: a timer at 00:07, Mic on, and Stop and Discard buttons.">
+        </figure>
+      </div>
+      <figure class="shot">
+        <a class="zoom" href="img/record.webp"><img src="img/record.webp" width="1280" height="720" loading="lazy" alt="Getting ready to record: a dashed orange frame marks the area, and a dark bar below it shows the size 1840 by 1040, a ticked Microphone checkbox and Record and Cancel buttons."></a>
+      </figure>
+    </article>
+
+    <article class="tour" id="video">
+      <div class="tour-text">
+        <span class="badge-icon"><svg class="icon"><use href="#i-film"/></svg></span>
+        <h3>Trim it and save it as MP4 or GIF</h3>
+        <p>A recording opens in a player instead of the drawing tools. Cut off the fumbling at the start
+          and the end, then export.</p>
+        <ul class="ticks">
+          <li><strong>Drag the bars</strong> at the ends of the timeline to trim, or use <strong>Start here</strong> and <strong>End here</strong> (keys <kbd>[</kbd> and <kbd>]</kbd>).</li>
+          <li><strong>Export MP4…</strong> for a video file, <strong>Export GIF…</strong> for an animation that plays anywhere, even in places that don't take videos.</li>
+          <li>For GIFs, pick the frame rate and width. GIFs grow large quickly: 800&nbsp;px wide or less is a good start.</li>
+          <li>Your original recording stays untouched, so you can export again with other settings.</li>
+        </ul>
+      </div>
+      <figure class="shot">
+        <a class="zoom" href="img/video-editor.webp"><img src="img/video-editor.webp" width="1525" height="950" loading="lazy" alt="The editor with a recording open: the video picture, a play button and a timeline whose highlighted middle part is the trimmed section, Start here, End here and Reset trim buttons, the note Trimmed to 00:01.8 to 00:11.6, GIF frame rate and width menus, and Export MP4 and Export GIF buttons."></a>
+      </figure>
+    </article>
+
+    <article class="tour reverse" id="editor">
+      <div class="tour-text">
+        <span class="badge-icon"><svg class="icon"><use href="#i-pen"/></svg></span>
+        <h3>Mark it up</h3>
+        <p>The drawing tools sit down the left side. Pick one and draw on the capture. Click the tool
+          again (or the colour dot at the bottom) for its colours, thickness and more.</p>
+        <ul class="ticks">
+          <li><strong>Pen and highlighter</strong> with smoothing for steady lines, and pressure if you use a pen or tablet.</li>
+          <li><strong>Arrows, lines, rectangles and ellipses</strong>; hold <kbd>Shift</kbd> for straight angles, squares and circles.</li>
+          <li><strong>Text</strong> and <strong>numbered steps</strong> that count up by themselves.</li>
+          <li><strong>Pixelate</strong> to hide names, emails or passwords for good.</li>
+          <li><strong>Crop</strong>, or drag outward to make the canvas bigger.</li>
+          <li>An <strong>outline</strong> colour keeps marks readable on any background.</li>
+          <li>Everything stays editable: open a capture next week and move, recolour or delete any arrow or label.</li>
+        </ul>
+        <p class="muted" style="margin-top:16px">Every tool is listed in the <a href="#shortcuts">shortcuts</a>.</p>
+      </div>
+      <figure class="shot plain">
+        <a class="zoom" href="img/editor-pen-style.webp"><img src="img/editor-pen-style.webp" width="441" height="412" loading="lazy" alt="The pen's options next to the tool bar: twelve colour swatches, More colours, a Thickness slider at 4, a Smoothing slider at 3, and Outline colours."></a>
+      </figure>
+    </article>
+
+    <article class="tour" id="library">
+      <div class="tour-text">
+        <span class="badge-icon"><svg class="icon"><use href="#i-folder"/></svg></span>
+        <h3>Every capture, one click away</h3>
+        <p>The strip along the bottom of the editor shows your 20 newest screenshots and recordings.
+          Click one to open it; your changes to the current one are saved first.</p>
+        <ul class="ticks">
+          <li><strong>Right-click</strong> a capture to copy, rename, show it in its folder or move it to the recycle bin.</li>
+          <li><strong>Drag</strong> one onto the open capture to combine pictures, or drag it straight into an email or chat.</li>
+          <li>Older captures stay in the folder; the folder button in the top bar opens it.</li>
+          <li>Captures are saved to <code>Pictures\ScreenSnap</code> unless you choose another folder in <a href="#settings">Settings</a>.</li>
+        </ul>
+      </div>
+      <figure class="shot">
+        <a class="zoom" href="img/library.webp"><img src="img/library.webp" width="640" height="179" loading="lazy" alt="The strip of recent captures at the bottom of the editor: thumbnails of screenshots and a video with a play symbol, the open one outlined in blue, and the file path below."></a>
+      </figure>
+    </article>
+
+    <article class="tour reverse" id="themes">
+      <div class="tour-text">
+        <span class="badge-icon"><svg class="icon"><use href="#i-theme"/></svg></span>
+        <h3>Light or dark</h3>
+        <p>The half-filled circle at the right end of the top bar switches between <strong>Light</strong>,
+          <strong>Dark</strong> and <strong>Same as Windows</strong>. All icons and the canvas follow along.</p>
+        <p>Drag the handle across the picture to compare.</p>
+      </div>
+      <div>
+        <div class="shot compare">
+          <img class="layer" src="img/editor-light.webp" width="1525" height="950" loading="lazy" alt="The editor in light mode.">
+          <div class="top"><img src="img/editor-dark.webp" width="1525" height="950" loading="lazy" alt="The editor in dark mode."></div>
+          <div class="divider" aria-hidden="true"></div>
+          <input type="range" min="0" max="100" value="50" aria-label="Compare the light and dark themes">
+        </div>
+        <div class="compare-labels"><span>Light</span><span>Dark</span></div>
+      </div>
+    </article>
+
+  </div>
+</section>
+
+<!-- ================================================================= get started -->
+<section id="get-started">
+  <div class="container">
+    <div class="section-head center">
+      <span class="kicker">Get started</span>
+      <h2>Set up in a few minutes</h2>
+      <p>You don't need admin rights on either system. You need a copy of the ScreenSnap folder,
+        and an internet connection the first time.</p>
+    </div>
+
+    <div class="platforms">
+      <article class="platform" id="windows">
+        <div class="platform-head">
+          <span class="os-mark"><svg class="icon"><use href="#i-windows"/></svg></span>
+          <div><h3>Windows 11</h3><p>Run it straight from the folder, or build a program file.</p></div>
+        </div>
+        <ol class="steps">
+          <li><strong>Get the ScreenSnap folder</strong>
+            <p>Copy it to your computer, for example into <code>Documents</code>.</p></li>
+          <li><strong>Start it</strong>
+            <div class="choice">
+              <p><strong>Easiest:</strong> double-click <code>run.bat</code>. The first start sets
+                everything up (about 140&nbsp;MB, a few minutes); later starts are quick. This needs
+                Python 3.10 or newer; if it's missing, install it from
+                <a href="https://www.python.org/downloads/">python.org</a> first.</p>
+            </div>
+            <div class="choice">
+              <p><strong>As a program file:</strong> double-click <code>build.bat</code>. You get
+                <code>dist\ScreenSnap\ScreenSnap.exe</code>, which starts without Python. For a single
+                file you can copy to another PC, run <code>build.bat onefile</code> instead (type it in a
+                Command Prompt opened in the folder); you get <code>dist\ScreenSnap.exe</code>.</p>
+            </div></li>
+          <li><strong>Let ScreenSnap have the <kbd>Print</kbd> key</strong>
+            <p>Windows 11 gives it to its own Snipping Tool. Open <em>Settings › Accessibility ›
+              Keyboard</em> and turn off <em>Use the Print screen key to open screen capture</em>.
+              Or choose other keys in ScreenSnap's <a href="#settings">settings</a>.</p></li>
+          <li><strong>Find it in the tray</strong>
+            <p>ScreenSnap keeps running among the small icons next to the clock, even after you close
+              the editor, so the keys always work. Click the icon to capture; double-click it to
+              open the editor.</p></li>
+        </ol>
+      </article>
+
+      <article class="platform" id="linux">
+        <div class="platform-head">
+          <span class="os-mark"><svg class="icon"><use href="#i-terminal"/></svg></span>
+          <div><h3>Linux</h3><p>Made for Rocky Linux 9 with KDE Plasma.</p></div>
+        </div>
+        <ol class="steps">
+          <li><strong>Get the ScreenSnap folder</strong>
+            <p>Copy or clone it anywhere in your home folder.</p></li>
+          <li><strong>Run the setup once</strong>
+            <p>Open a terminal in the folder and type:</p>
+            <pre><code>bash install-linux.sh</code></pre>
+            <p>It needs no admin rights and never uses <code>sudo</code>. It downloads ScreenSnap's
+              parts (about 140&nbsp;MB) into the folder and adds <strong>ScreenSnap</strong> to the
+              application menu. If system packages are missing, it lists them with the commands to
+              give to someone with admin rights; ScreenSnap works without them. Run it again after
+              moving the folder or updating ScreenSnap.</p></li>
+          <li><strong>Give it keyboard shortcuts</strong>
+            <p>Linux has no way for apps to claim keys, so you set them in KDE: open
+              <em>System Settings › Keyboard › Shortcuts › Add New › Application</em>
+              (Plasma 5: <em>System Settings › Shortcuts › Shortcuts › Add Application…</em>), pick
+              ScreenSnap and give its actions keys: <strong>Capture</strong>, <strong>Capture previous
+              area</strong>, <strong>Scrolling capture</strong> and <strong>Record video</strong>.
+              <kbd>Print</kbd> belongs to Spectacle at first, so free it there.</p></li>
+          <li><strong>Choose “Plasma (X11)” when you log in</strong>
+            <p>Everything works there, including recording with sound. In a Wayland session,
+              screenshots work, but recording and scrolling capture don't. Selecting a window by
+              clicking is Windows-only; drag around it instead.</p></li>
+        </ol>
+      </article>
+    </div>
+
+    <div class="notes-row">
+      <div class="note">
+        <svg class="icon"><use href="#i-film"/></svg>
+        <div>
+          <p><strong>Videos need ffmpeg, and ScreenSnap fetches it for you.</strong> The first time you
+            record or export a video, it offers to download it: about 115&nbsp;MB on Windows, 150&nbsp;MB
+            on Linux, from the builds linked on ffmpeg.org. It checks the download and keeps it in its
+            own folder, so no admin rights are needed.</p>
+          <p>Already have ffmpeg (for example from <code>winget install Gyan.FFmpeg</code>)? Then that one is used.</p>
+        </div>
+      </div>
+      <div class="note neutral">
+        <svg class="icon"><use href="#i-terminal"/></svg>
+        <div>
+          <p><strong>Starting actions from a launcher (Linux).</strong> The shortcuts run ScreenSnap
+            with an option, which works from any launcher or script too:</p>
+          <pre><code>./run.sh --capture
+./run.sh --previous
+./run.sh --scroll
+./run.sh --video</code></pre>
+          <p>A running ScreenSnap picks the action up. Running <code>--video</code> again stops a recording.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================= guides -->
+<section class="alt" id="guides">
+  <div class="container">
+    <div class="section-head center">
+      <span class="kicker">How-to</span>
+      <h2>Step-by-step guides</h2>
+      <p>Short instructions for the things people do most. Click a question to open it.</p>
+    </div>
+
+    <div class="guide-groups">
+      <div class="guide-group">
+        <h3><svg class="icon"><use href="#i-capture"/></svg>Screenshots</h3>
+        <details class="card" open>
+          <summary>Take a screenshot</summary>
+          <div class="card-body">
+            <ol>
+              <li>Press <kbd>Print</kbd>, click <strong>Capture</strong> in the editor, or click the ScreenSnap icon in the tray.</li>
+              <li>Drag a box around what you need, or click a window. Turn the mouse wheel to pick a smaller part of the window first.</li>
+              <li>Let go. The screenshot is saved, copied, and opens in the editor.</li>
+            </ol>
+            <p>Paste it anywhere with <kbd>Ctrl</kbd>&nbsp;<kbd>V</kbd>, or mark it up first.</p>
+          </div>
+        </details>
+        <details class="card">
+          <summary>Capture the same area again</summary>
+          <div class="card-body">
+            <p>Press <kbd>Ctrl</kbd>&nbsp;<kbd>Shift</kbd>&nbsp;<kbd>Print</kbd>. ScreenSnap captures the area of your last screenshot straight away. You can also choose <strong>Capture previous area</strong> from the arrow beside <strong>Capture</strong> or from the tray icon's menu.</p>
+          </div>
+        </details>
+        <details class="card">
+          <summary>Capture an open menu or a tooltip</summary>
+          <div class="card-body">
+            <ol>
+              <li>Click the small arrow beside <strong>Capture</strong> and choose a delay of 1 to 5 seconds. It stays set until you change it.</li>
+              <li>Press <kbd>Print</kbd>. A countdown appears.</li>
+              <li>Open the menu or hover over the item while it counts down.</li>
+            </ol>
+            <p>Press <kbd>Print</kbd> again to capture right away, or click the countdown to cancel.</p>
+          </div>
+        </details>
+        <details class="card">
+          <summary>Capture a whole web page or long document</summary>
+          <div class="card-body">
+            <ol>
+              <li>Scroll to the top of the page.</li>
+              <li>Press <kbd>Ctrl</kbd>&nbsp;<kbd>Print</kbd> and drag over the part that scrolls, or click the window.</li>
+              <li>ScreenSnap scrolls down by itself. It stops at the end, or click <strong>Done</strong>.</li>
+            </ol>
+            <p>If the page moves strangely (some pages animate while scrolling), turn off <strong>Auto-scroll</strong> and scroll slowly with the mouse wheel yourself.</p>
+          </div>
+        </details>
+      </div>
+
+      <div class="guide-group">
+        <h3><svg class="icon"><use href="#i-record"/></svg>Videos</h3>
+        <details class="card">
+          <summary>Record a video of your screen</summary>
+          <div class="card-body">
+            <ol>
+              <li>Press <kbd>Shift</kbd>&nbsp;<kbd>Print</kbd> or click <strong>Record video</strong>.</li>
+              <li>Drag an area, click a window, or press <kbd>Enter</kbd> for the whole screen.</li>
+              <li>Tick <strong>Microphone</strong> to record your voice, then click <strong>Record</strong>.</li>
+              <li>When you're done, click <strong>Stop</strong> or press <kbd>Shift</kbd>&nbsp;<kbd>Print</kbd> again.</li>
+            </ol>
+            <p>The video opens in the editor. The first time, ScreenSnap may ask to download ffmpeg, which it needs for videos.</p>
+          </div>
+        </details>
+        <details class="card">
+          <summary>Trim a recording</summary>
+          <div class="card-body">
+            <ol>
+              <li>Open the recording (it opens by itself after you stop).</li>
+              <li>Drag the bar at the left end of the timeline to where the video should start, and the bar at the right end to where it should stop.</li>
+              <li>To be exact to the frame: pause, step with <kbd>←</kbd> and <kbd>→</kbd>, then press <kbd>[</kbd> or <kbd>]</kbd> (or click <strong>Start here</strong> / <strong>End here</strong>).</li>
+            </ol>
+            <p>Trimming only affects what you export. <strong>Reset trim</strong> starts over.</p>
+          </div>
+        </details>
+        <details class="card">
+          <summary>Save a video as MP4 or as a GIF</summary>
+          <div class="card-body">
+            <ol>
+              <li>Trim the recording if you like.</li>
+              <li>For a GIF, pick the frame rate and width next to the buttons. Fewer frames and a smaller width make a smaller file.</li>
+              <li>Click <strong>Export MP4…</strong> or <strong>Export GIF…</strong> and choose where to save it.</li>
+            </ol>
+            <p>To send the recording itself, press <kbd>Ctrl</kbd>&nbsp;<kbd>C</kbd> in the editor and paste it into a chat, an email or a folder.</p>
+          </div>
+        </details>
+      </div>
+
+      <div class="guide-group">
+        <h3><svg class="icon"><use href="#i-pen"/></svg>Editing</h3>
+        <details class="card">
+          <summary>Add arrows, text and numbered steps</summary>
+          <div class="card-body">
+            <ol>
+              <li>Pick a tool on the left: <strong>Arrow</strong> (<kbd>A</kbd>), <strong>Text</strong> (<kbd>T</kbd>) or <strong>Step</strong> (<kbd>N</kbd>).</li>
+              <li>Drag for an arrow; click and type for text; click once per step for numbered circles.</li>
+              <li>To change colour or size, click the active tool again. <kbd>,</kbd> and <kbd>.</kbd> make it thinner or thicker.</li>
+              <li>To move or change something later, use <strong>Select</strong> (<kbd>V</kbd>). Double-click text to edit it.</li>
+            </ol>
+          </div>
+        </details>
+        <details class="card">
+          <summary>Hide private information</summary>
+          <div class="card-body">
+            <ol>
+              <li>Choose <strong>Pixelate</strong> (<kbd>P</kbd>).</li>
+              <li>Drag a box over the names, email addresses or numbers to hide.</li>
+            </ol>
+            <p>The saved picture is flattened, so nothing under the pixelated area can be recovered from it. It's safe to share.</p>
+          </div>
+        </details>
+        <details class="card">
+          <summary>Crop, or make room around a capture</summary>
+          <div class="card-body">
+            <ol>
+              <li>Choose <strong>Crop</strong> (<kbd>C</kbd>).</li>
+              <li>Drag the edges inward to cut away the rest, or outward to add empty (transparent) space around it, for notes in the margin.</li>
+              <li>Press <kbd>Enter</kbd> or click <strong>Apply crop</strong>. <kbd>Esc</kbd> cancels.</li>
+            </ol>
+          </div>
+        </details>
+        <details class="card">
+          <summary>Combine several screenshots in one picture</summary>
+          <div class="card-body">
+            <ol>
+              <li>Open the first screenshot.</li>
+              <li>Drag another one from the strip at the bottom onto it, or drag an image file from Explorer, or paste one with <kbd>Ctrl</kbd>&nbsp;<kbd>V</kbd>. Right-click in the strip offers <strong>Insert into current image</strong> too.</li>
+              <li>Move and resize it. The corners keep the proportions; hold <kbd>Shift</kbd> to stretch.</li>
+            </ol>
+            <p>If something reaches past the edge, the canvas grows to fit it.</p>
+          </div>
+        </details>
+        <details class="card">
+          <summary>Change a screenshot you took earlier</summary>
+          <div class="card-body">
+            <p>Click it in the strip at the bottom of the editor. Arrows, text, shapes and blurs come back as separate objects you can move, restyle or delete. Changes are saved automatically when you switch captures or close the editor.</p>
+          </div>
+        </details>
+      </div>
+
+      <div class="guide-group">
+        <h3><svg class="icon"><use href="#i-drag"/></svg>Sharing and organising</h3>
+        <details class="card">
+          <summary>Paste a capture into a chat, email or document</summary>
+          <div class="card-body">
+            <p>Every new screenshot is already on the clipboard, so just press <kbd>Ctrl</kbd>&nbsp;<kbd>V</kbd> there. After marking it up, press <kbd>Ctrl</kbd>&nbsp;<kbd>C</kbd> in the editor to copy the picture with all your marks.</p>
+          </div>
+        </details>
+        <details class="card">
+          <summary>Drag a capture into another app</summary>
+          <div class="card-body">
+            <p>Grab the four-way arrow button <svg class="icon" style="vertical-align:-0.25em"><use href="#i-drag"/></svg> in the top bar and drop it into a chat, an email or a folder. You can also drag thumbnails from the strip at the bottom.</p>
+          </div>
+        </details>
+        <details class="card">
+          <summary>Save a copy somewhere else</summary>
+          <div class="card-body">
+            <p>Press <kbd>Ctrl</kbd>&nbsp;<kbd>Shift</kbd>&nbsp;<kbd>S</kbd> (<strong>Save as…</strong>). Every capture is saved to your captures folder anyway, so this is only for an extra copy.</p>
+          </div>
+        </details>
+        <details class="card">
+          <summary>Rename or delete captures</summary>
+          <div class="card-body">
+            <p>Right-click a thumbnail in the strip at the bottom: <strong>Rename…</strong>, <strong>Show in folder</strong>, <strong>Copy file path</strong> or <strong>Move to recycle bin</strong>. Select several with <kbd>Ctrl</kbd> or <kbd>Shift</kbd> to delete them together.</p>
+          </div>
+        </details>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================= shortcuts -->
+<section id="shortcuts">
+  <div class="container">
+    <div class="section-head center">
+      <span class="kicker">Reference</span>
+      <h2>Keyboard shortcuts</h2>
+      <p>The capture keys work everywhere while ScreenSnap runs. The rest work in the editor.</p>
+    </div>
+
+    <div class="key-grid">
+      <div>
+        <h3>Capturing <span class="tag">Windows defaults</span></h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Keys</th><th scope="col">What happens</th></tr></thead>
+            <tbody>
+              <tr><td class="keys"><kbd>Print</kbd></td><td>Capture an area, a window or a part of it</td></tr>
+              <tr><td class="keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Print</kbd></td><td>Capture the same area as last time</td></tr>
+              <tr><td class="keys"><kbd>Ctrl</kbd><kbd>Print</kbd></td><td>Scrolling capture</td></tr>
+              <tr><td class="keys"><kbd>Shift</kbd><kbd>Print</kbd></td><td>Record a video; press again to stop</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted" style="margin-top:12px;font-size:.93rem">Change them in <a href="#settings">Settings</a>. On Linux you assign keys in KDE instead (see <a href="#linux">Get started</a>).</p>
+      </div>
+
+      <div>
+        <h3>While choosing an area</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Action</th><th scope="col">What happens</th></tr></thead>
+            <tbody>
+              <tr><td>Drag</td><td>Select an area</td></tr>
+              <tr><td>Click</td><td>Capture the highlighted window or part <span class="muted">(Windows)</span></td></tr>
+              <tr><td>Mouse wheel</td><td>Highlight a smaller or larger part of the window</td></tr>
+              <tr><td class="keys"><kbd>Enter</kbd></td><td>Take the whole screen</td></tr>
+              <tr><td class="keys"><kbd>Esc</kbd> / right-click</td><td>Cancel</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="full">
+        <h3>Drawing tools</h3>
+        <div class="table-wrap">
+          <table class="tools-table">
+            <thead><tr><th scope="col">Tool</th><th scope="col">Key</th><th scope="col">Good to know</th></tr></thead>
+            <tbody>
+              <tr><td><span class="tool-name"><svg class="icon"><use href="#i-select"/></svg>Select</span></td><td class="keys"><kbd>V</kbd></td><td class="wrap">Move and resize with the handles. <kbd>Del</kbd> deletes, the arrow keys nudge.</td></tr>
+              <tr><td><span class="tool-name"><svg class="icon"><use href="#i-pen"/></svg>Ballpoint pen</span></td><td class="keys"><kbd>B</kbd></td><td class="wrap">Smooth freehand ink. With a pen or tablet, pressing harder draws thicker, and the pen's eraser end erases.</td></tr>
+              <tr><td><span class="tool-name"><svg class="icon"><use href="#i-highlighter"/></svg>Highlighter</span></td><td class="keys"><kbd>H</kbd></td><td class="wrap">See-through colour, always under the ink.</td></tr>
+              <tr><td><span class="tool-name"><svg class="icon"><use href="#i-eraser"/></svg>Eraser</span></td><td class="keys"><kbd>E</kbd></td><td class="wrap">Removes whole strokes and shapes, like the Snipping Tool.</td></tr>
+              <tr><td><span class="tool-name"><svg class="icon"><use href="#i-arrow"/></svg>Arrow</span> / <span class="tool-name"><svg class="icon"><use href="#i-line"/></svg>Line</span></td><td class="keys"><kbd>A</kbd> / <kbd>L</kbd></td><td class="wrap">Hold <kbd>Shift</kbd> for steps of 45°.</td></tr>
+              <tr><td><span class="tool-name"><svg class="icon"><use href="#i-rect"/></svg>Rectangle</span> / <span class="tool-name"><svg class="icon"><use href="#i-ellipse"/></svg>Ellipse</span></td><td class="keys"><kbd>R</kbd> / <kbd>O</kbd></td><td class="wrap">Hold <kbd>Shift</kbd> for a square or a circle.</td></tr>
+              <tr><td><span class="tool-name"><svg class="icon"><use href="#i-text"/></svg>Text</span></td><td class="keys"><kbd>T</kbd></td><td class="wrap">Click and type. Double-click existing text to edit it.</td></tr>
+              <tr><td><span class="tool-name"><svg class="icon"><use href="#i-step"/></svg>Step</span></td><td class="keys"><kbd>N</kbd></td><td class="wrap">Numbered circles that count up by themselves.</td></tr>
+              <tr><td><span class="tool-name"><svg class="icon"><use href="#i-blur"/></svg>Pixelate</span></td><td class="keys"><kbd>P</kbd></td><td class="wrap">Hides sensitive areas for good.</td></tr>
+              <tr><td><span class="tool-name"><svg class="icon"><use href="#i-crop"/></svg>Crop</span></td><td class="keys"><kbd>C</kbd></td><td class="wrap">Drag edges in to crop, out to enlarge the canvas. <kbd>Enter</kbd> applies, <kbd>Esc</kbd> cancels.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div>
+        <h3>In the editor</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Keys</th><th scope="col">What happens</th></tr></thead>
+            <tbody>
+              <tr><td class="keys"><kbd>Ctrl</kbd><kbd>Z</kbd></td><td>Undo</td></tr>
+              <tr><td class="keys"><kbd>Ctrl</kbd><kbd>Y</kbd></td><td>Redo</td></tr>
+              <tr><td class="keys"><kbd>Ctrl</kbd><kbd>C</kbd></td><td>Copy the picture with all marks (or the video file)</td></tr>
+              <tr><td class="keys"><kbd>Ctrl</kbd><kbd>V</kbd></td><td>Paste an image onto the capture</td></tr>
+              <tr><td class="keys"><kbd>Ctrl</kbd><kbd>S</kbd></td><td>Save</td></tr>
+              <tr><td class="keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>S</kbd></td><td>Save as…</td></tr>
+              <tr><td class="keys"><kbd>Ctrl</kbd><kbd>A</kbd></td><td>Select all marks</td></tr>
+              <tr><td class="keys"><kbd>,</kbd> <kbd>.</kbd></td><td>Current tool thinner / thicker</td></tr>
+              <tr><td><kbd>Alt</kbd> + click</td><td>Pick a colour from the capture</td></tr>
+              <tr><td><kbd>Ctrl</kbd> + wheel</td><td>Zoom</td></tr>
+              <tr><td class="keys"><kbd>Ctrl</kbd><kbd>0</kbd> / <kbd>Ctrl</kbd><kbd>1</kbd></td><td>Fit to window / actual size</td></tr>
+              <tr><td><kbd>Space</kbd> + drag</td><td>Move around (or drag with the middle mouse button)</td></tr>
+              <tr><td class="keys"><kbd>Ctrl</kbd><kbd>W</kbd></td><td>Close the editor (ScreenSnap keeps running)</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div>
+        <h3>Playing a recording</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Keys</th><th scope="col">What happens</th></tr></thead>
+            <tbody>
+              <tr><td class="keys"><kbd>Space</kbd></td><td>Play / pause</td></tr>
+              <tr><td class="keys"><kbd>←</kbd> <kbd>→</kbd></td><td>One frame back / forward</td></tr>
+              <tr><td class="keys"><kbd>Shift</kbd><kbd>←</kbd> <kbd>Shift</kbd><kbd>→</kbd></td><td>One second back / forward</td></tr>
+              <tr><td class="keys"><kbd>[</kbd> <kbd>]</kbd></td><td>Start / end the export at this frame</td></tr>
+              <tr><td class="keys"><kbd>Ctrl</kbd><kbd>C</kbd></td><td>Copy the video file</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <h3 style="margin-top:26px">On the recording bar</h3>
+        <div class="table-wrap">
+          <table>
+            <tbody>
+              <tr><td class="keys"><kbd>Enter</kbd> / <kbd>Space</kbd></td><td>Record / stop</td></tr>
+              <tr><td class="keys"><kbd>Esc</kbd></td><td>Cancel, or discard the recording</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================= settings -->
+<section class="alt" id="settings">
+  <div class="container">
+    <div class="section-head center">
+      <span class="kicker">Reference</span>
+      <h2>Settings</h2>
+      <p>Open them with the gear <svg class="icon" style="vertical-align:-0.2em"><use href="#i-settings"/></svg> in the editor's top bar, or from the tray icon's menu.</p>
+    </div>
+    <div class="settings-layout">
+      <figure class="shot plain">
+        <a class="zoom" href="img/settings.webp"><img src="img/settings.webp" width="574" height="802" loading="lazy" alt="The ScreenSnap settings window with theme, save folder, file name pattern, hotkeys, screenshot delay, checkboxes for clipboard, editor, automatic saving, auto-scroll and starting at sign-in, pen tablet, ffmpeg and microphone."></a>
+      </figure>
+      <dl class="settings">
+        <dt>Theme</dt>
+        <dd>Light, dark, or the same as Windows.</dd>
+        <dt>Save captures to</dt>
+        <dd>The folder for new screenshots and recordings. It starts as <code>Pictures\ScreenSnap</code>.</dd>
+        <dt>File name pattern</dt>
+        <dd>How new files are named. The codes stand for the date and time: <code>%Y</code> year,
+          <code>%m</code> month, <code>%d</code> day, <code>%H</code> hour, <code>%M</code> minute,
+          <code>%S</code> second. The default gives names like <code>Snap_2026-11-01_10-24-31.png</code>.</dd>
+        <dt>Hotkeys<span class="tag">Windows</span></dt>
+        <dd>The keys for capture, previous area, scrolling capture and recording. Click a box and press
+          the new keys; the × clears it. On Linux, set them in KDE.</dd>
+        <dt>Screenshot delay</dt>
+        <dd>Wait 1 to 5 seconds before a screenshot, to open a menu first. Also in the arrow menu beside <strong>Capture</strong>.</dd>
+        <dt>Copy every capture to the clipboard</dt>
+        <dd>So you can paste right away. On by default.</dd>
+        <dt>Open the editor after capturing</dt>
+        <dd>Turn it off to only save; a small notice confirms each capture.</dd>
+        <dt>Save edits automatically</dt>
+        <dd>Writes your marks into the file when you switch captures or close the editor. Turn it off
+          to be asked instead.</dd>
+        <dt>Scroll automatically during scrolling capture</dt>
+        <dd>Turn it off if you'd rather always scroll yourself.</dd>
+        <dt>Start ScreenSnap when I sign in</dt>
+        <dd>Starts it quietly in the tray, so the keys work from the start.</dd>
+        <dt>Pen tablet<span class="tag">Windows</span></dt>
+        <dd>Keep <strong>Windows Ink</strong> unless pen pressure doesn't work. For a Wacom tablet with
+          Windows Ink turned off in its driver, choose <strong>Wintab</strong>; the line below shows
+          whether a Wintab driver was found.</dd>
+        <dt>ffmpeg</dt>
+        <dd>Found automatically. Shows whether video recording is ready, with a button to download
+          ffmpeg if it's missing. You can also point to a copy of your own.</dd>
+        <dt>Microphone</dt>
+        <dd>Which microphone to record from. Whether sound is recorded at all is the
+          <strong>Microphone</strong> box on the recording bar.</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================= faq -->
+<section id="faq">
+  <div class="container">
+    <div class="section-head center">
+      <span class="kicker">Help</span>
+      <h2>Tips and questions</h2>
+    </div>
+    <div class="faq">
+      <details class="card">
+        <summary>When I press Print, the Windows Snipping Tool opens instead</summary>
+        <div class="card-body">
+          <p>Windows 11 keeps the key for itself. Open <em>Settings › Accessibility › Keyboard</em>,
+            turn off <em>Use the Print screen key to open screen capture</em>, then restart ScreenSnap.
+            Or pick different keys in ScreenSnap's settings. If any key is taken by another program,
+            ScreenSnap shows a notice saying which one.</p>
+        </div>
+      </details>
+      <details class="card">
+        <summary>Where are my screenshots and videos?</summary>
+        <div class="card-body">
+          <p>In <code>Pictures\ScreenSnap</code> (on Linux <code>~/Pictures/ScreenSnap</code>), unless
+            you chose another folder in Settings. The folder button in the editor's top bar opens it.
+            Screenshots are PNG files, recordings MP4 files.</p>
+        </div>
+      </details>
+      <details class="card">
+        <summary>I closed the editor. Is ScreenSnap still running?</summary>
+        <div class="card-body">
+          <p>Yes. It waits in the tray, among the small icons next to the clock (you may have to click
+            the ^ arrow to see it). <strong>Click</strong> the icon to capture,
+            <strong>double-click</strong> or <strong>middle-click</strong> it to open the editor, and
+            <strong>right-click</strong> it for a menu with every action, Settings and
+            <strong>Quit ScreenSnap</strong>.</p>
+        </div>
+      </details>
+      <details class="card">
+        <summary>Can I still change a screenshot after saving it?</summary>
+        <div class="card-body">
+          <p>Yes. Open it from the strip at the bottom of the editor and every arrow, text and shape is
+            still a separate object. ScreenSnap keeps these layers in its own private folder and
+            recognises the picture by its content, so renaming or moving the file doesn't matter. If
+            another program changes the picture, it opens as a plain image.</p>
+        </div>
+      </details>
+      <details class="card">
+        <summary>Is a pixelated area really hidden when I share the file?</summary>
+        <div class="card-body">
+          <p>Yes. The PNG file contains only the finished picture, so nothing under a pixelated or
+            covered area can be recovered from it. The editable layers stay on your computer.</p>
+        </div>
+      </details>
+      <details class="card">
+        <summary>Do I need admin rights?</summary>
+        <div class="card-body">
+          <p>No. On Windows, ScreenSnap runs from its folder and saves its settings for your user
+            only; the Python it needs can be installed for your user too. On Linux,
+            <code>install-linux.sh</code> never uses <code>sudo</code>. ffmpeg, if it's downloaded,
+            goes into ScreenSnap's own folder.</p>
+        </div>
+      </details>
+      <details class="card">
+        <summary>Why does ScreenSnap want to download ffmpeg?</summary>
+        <div class="card-body">
+          <p>ffmpeg is the free tool that records and converts videos. Screenshots don't need it. The
+            first time you record or export a video, ScreenSnap offers to download it from the official
+            builds linked on ffmpeg.org, checks that the download is intact, and keeps it in its own
+            folder. Settings shows whether it's ready and has a <strong>Download ffmpeg…</strong>
+            button.</p>
+        </div>
+      </details>
+      <details class="card">
+        <summary>My recording has no sound</summary>
+        <div class="card-body">
+          <p>Tick <strong>Microphone</strong> on the recording bar before clicking
+            <strong>Record</strong>. If you have more than one microphone, choose the right one in
+            Settings. ScreenSnap records your microphone, not the sound your computer plays.</p>
+        </div>
+      </details>
+      <details class="card">
+        <summary>My GIF is huge</summary>
+        <div class="card-body">
+          <p>GIFs store every frame as a picture. Trim the recording to the part that matters, choose a
+            smaller width (800&nbsp;px or less) and fewer frames per second (10 or 15). For longer clips,
+            MP4 is much smaller.</p>
+        </div>
+      </details>
+      <details class="card">
+        <summary>Scrolling capture doesn't scroll, or stops too early</summary>
+        <div class="card-body">
+          <p>Some pages don't react to automatic scrolling, or change while they scroll. Turn off
+            <strong>Auto-scroll</strong> on the bar and scroll slowly with the mouse wheel, then click
+            <strong>Done</strong>. On Linux, automatic scrolling needs the small tool
+            <code>xdotool</code>; without it you scroll yourself.</p>
+        </div>
+      </details>
+      <details class="card">
+        <summary>My pen tablet draws without pressure</summary>
+        <div class="card-body">
+          <p>Pressure normally comes through Windows Ink. If your Wacom driver has Windows Ink turned
+            off, open <strong>Settings › Pen tablet</strong> and choose <strong>Wintab</strong>.
+            ScreenSnap then reads the pressure (and the eraser end) from the tablet driver directly.</p>
+        </div>
+      </details>
+      <details class="card">
+        <summary>On Linux, recording says it needs X11</summary>
+        <div class="card-body">
+          <p>Wayland, Plasma's default session, doesn't let apps read the screen directly. Screenshots
+            still work there (through Spectacle), but for recording and scrolling capture, log out and
+            choose <strong>Plasma (X11)</strong> on the login screen. If it isn't offered, the package
+            <code>plasma-workspace-x11</code> is missing; ask someone with admin rights.</p>
+        </div>
+      </details>
+      <details class="card">
+        <summary>How do I start ScreenSnap automatically?</summary>
+        <div class="card-body">
+          <p>Tick <strong>Start ScreenSnap when I sign in</strong> in Settings. It then starts quietly
+            in the tray each time you sign in.</p>
+        </div>
+      </details>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <div>
+      <a class="brand" href="#top"><img src="assets/logo.png" alt="" width="34" height="34">ScreenSnap</a>
+      <p>Screenshots and screen recordings for Windows 11 and Linux, with an editor for arrows, text,
+        steps and blurring. Built with Python and Qt.</p>
+    </div>
+    <ul class="footer-links">
+      <li><a href="#features">Features</a></li>
+      <li><a href="#get-started">Get started</a></li>
+      <li><a href="#guides">How-to</a></li>
+      <li><a href="#shortcuts">Shortcuts</a></li>
+      <li><a href="#settings">Settings</a></li>
+      <li><a href="#faq">FAQ</a></li>
+    </ul>
+  </div>
+</footer>
+
+<dialog class="lightbox" aria-label="Enlarged screenshot">
+  <button type="button" aria-label="Close"><svg class="icon"><use href="#i-close"/></svg></button>
+  <img src="" alt="">
+</dialog>
+</body>
+</html>
