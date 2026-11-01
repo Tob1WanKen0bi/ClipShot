@@ -7,16 +7,18 @@ from pathlib import Path
 
 from PySide6.QtCore import QRect, QSettings, QStandardPaths
 
+RUN_KEY = r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run"
+
 
 def _default_save_dir() -> Path:
     pictures = QStandardPaths.writableLocation(QStandardPaths.PicturesLocation)
     base = Path(pictures) if pictures else Path.home() / "Pictures"
-    return base / "ScreenSnap"
+    return base / "ClipShot"
 
 
 class Settings:
     def __init__(self) -> None:
-        self._s = QSettings("ScreenSnap", "ScreenSnap")
+        self._s = QSettings("ClipShot", "ClipShot")
 
     # --- generic helpers -------------------------------------------------
     def _get(self, key: str, default, typ=str):
@@ -257,34 +259,31 @@ class Settings:
     @property
     def start_with_os(self) -> bool:
         if sys.platform == "win32":
-            run = QSettings(r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run",
-                            QSettings.NativeFormat)
-            return run.contains("ScreenSnap")
+            return QSettings(RUN_KEY, QSettings.NativeFormat).contains("ClipShot")
         return _linux_autostart_file().exists()
 
     @start_with_os.setter
     def start_with_os(self, enabled: bool) -> None:
         cmd = _launch_command()
         if sys.platform == "win32":
-            run = QSettings(r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run",
-                            QSettings.NativeFormat)
+            run = QSettings(RUN_KEY, QSettings.NativeFormat)
             if enabled:
-                run.setValue("ScreenSnap", cmd + " --background")
+                run.setValue("ClipShot", cmd + " --background")
             else:
-                run.remove("ScreenSnap")
+                run.remove("ClipShot")
             run.sync()
         else:
             f = _linux_autostart_file()
             if enabled:
                 f.parent.mkdir(parents=True, exist_ok=True)
-                f.write_text("[Desktop Entry]\nType=Application\nName=ScreenSnap\n"
+                f.write_text("[Desktop Entry]\nType=Application\nName=ClipShot\n"
                              f"Exec={cmd} --background\nX-GNOME-Autostart-enabled=true\n")
             elif f.exists():
                 f.unlink()
 
 
 def _linux_autostart_file() -> Path:
-    return Path.home() / ".config" / "autostart" / "screensnap.desktop"
+    return Path.home() / ".config" / "autostart" / "clipshot.desktop"
 
 
 def _launch_command() -> str:
@@ -293,5 +292,5 @@ def _launch_command() -> str:
     exe = Path(sys.executable)
     if sys.platform == "win32" and exe.with_name("pythonw.exe").exists():
         exe = exe.with_name("pythonw.exe")
-    launcher = Path(__file__).resolve().parent.parent / "screensnap.pyw"
+    launcher = Path(__file__).resolve().parent.parent / "clipshot.pyw"
     return f'"{exe}" "{launcher}"'

@@ -11,7 +11,7 @@ from PySide6.QtGui import QAction, QImage
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from . import document, ffmpeg_setup, icons, media, platform_win, theme
+from . import document, ffmpeg_setup, icons, media, migrate, platform_win, theme
 from .capture import CaptureSession, Countdown, capture_area, is_wayland
 from .editor import EditorWindow
 from .recorder import RecordSession
@@ -19,11 +19,11 @@ from .scrolling import ScrollCapture
 from .settings import Settings
 from .settings_dialog import SettingsDialog
 
-SERVER_NAME = f"screensnap-{getpass.getuser()}"
+SERVER_NAME = f"clipshot-{getpass.getuser()}"
 HOTKEY_CAPTURE, HOTKEY_SCROLL, HOTKEY_VIDEO, HOTKEY_PREVIOUS = 1, 2, 3, 4
 
 
-class ScreenSnap(QObject):
+class ClipShot(QObject):
     hotkey_pressed = Signal(int)
 
     def __init__(self, qapp: QApplication) -> None:
@@ -51,7 +51,7 @@ class ScreenSnap(QObject):
     # ------------------------------------------------------------ tray
     def _build_tray(self) -> None:
         self.tray = QSystemTrayIcon(icons.app_icon(), self)
-        self.tray.setToolTip("ScreenSnap")
+        self.tray.setToolTip("ClipShot")
         menu = QMenu()
         self._act_capture = QAction(icons.icon("capture"), "Capture", self)
         self._act_capture.triggered.connect(lambda: self.start_capture("image"))
@@ -69,7 +69,7 @@ class ScreenSnap(QObject):
         menu.addAction("Open editor", self.show_editor)
         menu.addAction(icons.icon("settings"), "Settings…", self.show_settings)
         menu.addSeparator()
-        menu.addAction("Quit ScreenSnap", self.quit)
+        menu.addAction("Quit ClipShot", self.quit)
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(self._tray_activated)
         self._tray_menu = menu
@@ -102,7 +102,7 @@ class ScreenSnap(QObject):
             self._hotkeys.stop()
             self._hotkeys = None
         if not platform_win.IS_WIN:
-            return      # Linux: bind a desktop shortcut to `screensnap --capture`
+            return      # Linux: bind a desktop shortcut to `clipshot --capture`
         bindings = {HOTKEY_CAPTURE: self.settings.hotkey_capture,
                     HOTKEY_SCROLL: self.settings.hotkey_scroll,
                     HOTKEY_VIDEO: self.settings.hotkey_video,
@@ -113,10 +113,10 @@ class ScreenSnap(QObject):
             msg = (f"Could not register hotkey {', '.join(failed)} – another program is using it.")
             if any("Print" in f for f in failed):
                 msg += ("\nTurn off Windows Settings › Accessibility › Keyboard › "
-                        "'Use the Print screen key to open screen capture', then restart ScreenSnap, "
+                        "'Use the Print screen key to open screen capture', then restart ClipShot, "
                         "or pick another hotkey in Settings.")
             QTimer.singleShot(1500, lambda: self.tray.showMessage(
-                "ScreenSnap", msg, QSystemTrayIcon.Warning, 12000))
+                "ClipShot", msg, QSystemTrayIcon.Warning, 12000))
 
     def _on_hotkey(self, hid: int) -> None:
         self.start_capture({HOTKEY_SCROLL: "scroll", HOTKEY_VIDEO: "video",
@@ -197,7 +197,7 @@ class ScreenSnap(QObject):
             return
         doc = document.load(path)
         if doc is None:
-            QMessageBox.warning(None, "ScreenSnap", f"Could not open {path}")
+            QMessageBox.warning(None, "ClipShot", f"Could not open {path}")
             return
         self._open_editor(doc)
 
@@ -229,7 +229,7 @@ class ScreenSnap(QObject):
             return
         if mode == "scroll" and is_wayland():
             # every frame would go through Spectacle and co., far too slow to follow scrolling
-            QMessageBox.information(None, "ScreenSnap", "Scrolling capture needs an X11 "
+            QMessageBox.information(None, "ClipShot", "Scrolling capture needs an X11 "
                                     "session; under Wayland only screenshots work. On KDE, "
                                     "choose \"Plasma (X11)\" on the login screen.")
             return
@@ -242,7 +242,7 @@ class ScreenSnap(QObject):
 
     def _can_record(self) -> bool:
         if is_wayland():
-            QMessageBox.information(None, "ScreenSnap", "Screen recording needs an X11 session; "
+            QMessageBox.information(None, "ClipShot", "Screen recording needs an X11 session; "
                                     "it does not work under Wayland yet. On KDE, choose "
                                     "\"Plasma (X11)\" on the login screen.")
             return False
@@ -322,7 +322,7 @@ class ScreenSnap(QObject):
 
     def _start_failed(self, what: str, err: Exception) -> None:
         self._on_cancel()
-        QMessageBox.warning(None, "ScreenSnap", f"{what} could not start:\n\n{err}")
+        QMessageBox.warning(None, "ClipShot", f"{what} could not start:\n\n{err}")
 
     def _on_recorded(self, path: Path) -> None:
         self._recorder = None
@@ -333,14 +333,14 @@ class ScreenSnap(QObject):
         self._recorder = None
         self._update_tray_labels()
         self._restore_editor()
-        QMessageBox.warning(None, "ScreenSnap", f"Recording failed.\n\n{message[-1500:]}")
+        QMessageBox.warning(None, "ClipShot", f"Recording failed.\n\n{message[-1500:]}")
 
     def _on_captured(self, img: QImage) -> None:
         self._session = None
         self._scroller = None
         path = self.settings.new_capture_path()
         if not img.save(str(path), "PNG"):
-            QMessageBox.warning(None, "ScreenSnap", f"Could not save capture to\n{path}")
+            QMessageBox.warning(None, "ClipShot", f"Could not save capture to\n{path}")
             path = None
         if self.settings.copy_to_clipboard:
             QApplication.clipboard().setImage(img)
@@ -352,7 +352,7 @@ class ScreenSnap(QObject):
             if self.editor is not None:
                 self.editor.tray.refresh()
             if path is not None:
-                self.tray.showMessage("ScreenSnap", f"Saved {path.name}",
+                self.tray.showMessage("ClipShot", f"Saved {path.name}",
                                       QSystemTrayIcon.Information, 2500)
 
     def quit(self) -> None:
@@ -390,7 +390,7 @@ def _keep_none_alive() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     _keep_none_alive()
-    parser = argparse.ArgumentParser(prog="screensnap")
+    parser = argparse.ArgumentParser(prog="clipshot")
     g = parser.add_mutually_exclusive_group()
     g.add_argument("--capture", action="store_true", help="start a region/window capture")
     g.add_argument("--previous", action="store_true",
@@ -403,14 +403,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if sys.platform == "win32":
         import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ScreenSnap.ScreenSnap")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ClipShot.ClipShot")
 
     qapp = QApplication(sys.argv[:1])
-    qapp.setApplicationName("ScreenSnap")
-    qapp.setOrganizationName("ScreenSnap")
+    qapp.setApplicationName("ClipShot")
+    qapp.setOrganizationName("ClipShot")
     qapp.setQuitOnLastWindowClosed(False)
     qapp.setWindowIcon(icons.app_icon())
-    qapp.setDesktopFileName("screensnap")   # Linux: ties windows to the menu entry (name, icon)
+    qapp.setDesktopFileName("clipshot")   # Linux: ties windows to the menu entry (name, icon)
 
     cmd = ("capture" if args.capture else "previous" if args.previous else
            "scroll" if args.scroll else "video" if args.video else
@@ -419,7 +419,8 @@ def main(argv: list[str] | None = None) -> int:
     if _send_to_running(cmd or "noop"):
         return 0
 
-    app = ScreenSnap(qapp)
+    migrate.from_screensnap()          # the first start after the rename from ScreenSnap
+    app = ClipShot(qapp)
     if cmd:
         QTimer.singleShot(0, lambda: app.handle_command(cmd))
     return qapp.exec()

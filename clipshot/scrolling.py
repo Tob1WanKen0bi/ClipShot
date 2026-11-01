@@ -95,7 +95,7 @@ class _Frame(QWidget):
 class _Toolbar(QWidget):
     def __init__(self, ctrl: "ScrollCapture", auto: bool) -> None:
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | BAR_WINDOW)
-        self.setWindowTitle("ScreenSnap – scrolling capture")
+        self.setWindowTitle("ClipShot – scrolling capture")
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setStyleSheet("QWidget{background:#202020;color:white;font:10pt 'Segoe UI';}"
                            "QPushButton{background:#3a3a3a;border:none;padding:6px 14px;"

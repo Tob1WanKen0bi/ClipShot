@@ -46,7 +46,7 @@ class _Frame(QWidget):
 class _Bar(QWidget):
     def __init__(self, session: "RecordSession", mic_available: bool, mic_on: bool) -> None:
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | BAR_WINDOW)
-        self.setWindowTitle("ScreenSnap – recording")
+        self.setWindowTitle("ClipShot – recording")
         self.setStyleSheet(
             "QWidget{background:#202020;color:white;font:10pt 'Segoe UI';}"
             "QPushButton{background:#3a3a3a;border:none;padding:6px 14px;border-radius:4px;}"

@@ -429,7 +429,7 @@ class VideoPage(QWidget):
         if out.suffix.lower() != suffix:
             out = out.with_suffix(suffix)
         if out.resolve() == self.path.resolve():
-            QMessageBox.warning(self, "ScreenSnap", "Choose a different file than the recording.")
+            QMessageBox.warning(self, "ClipShot", "Choose a different file than the recording.")
             return
         tl = self.timeline
         start = tl.trim_in
@@ -446,7 +446,7 @@ class VideoPage(QWidget):
 
     def _run(self, args: list[str], out: Path, length_ms: int) -> None:
         dlg = QProgressDialog(f"Exporting {out.name}…", "Cancel", 0, 1000, self)
-        dlg.setWindowTitle("ScreenSnap")
+        dlg.setWindowTitle("ClipShot")
         dlg.setWindowModality(Qt.WindowModal)
         dlg.setMinimumDuration(0)
         dlg.setValue(0)
@@ -470,7 +470,7 @@ class VideoPage(QWidget):
             if code == 0 and out.exists():
                 self.exported.emit(out)
             else:
-                QMessageBox.warning(self, "ScreenSnap", "Export failed:\n\n"
+                QMessageBox.warning(self, "ClipShot", "Export failed:\n\n"
                                     + bytes(err).decode(errors="replace")[-1500:])
 
         proc.readyReadStandardOutput.connect(progress)

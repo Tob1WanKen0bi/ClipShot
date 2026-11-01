@@ -735,7 +735,7 @@ class EditorWindow(QMainWindow):
             return True
         doc = document.load(path)
         if doc is None:
-            QMessageBox.warning(self, "ScreenSnap", f"Could not open\n{path}")
+            QMessageBox.warning(self, "ClipShot", f"Could not open\n{path}")
             self.tray.select_path(self.path)
             return False
         return self.open_doc(doc)
@@ -839,7 +839,7 @@ class EditorWindow(QMainWindow):
             return True
         if self.settings.autosave_edits and self.path is not None:
             return self.save()
-        r = QMessageBox.question(self, "ScreenSnap", "Save changes to this capture?",
+        r = QMessageBox.question(self, "ClipShot", "Save changes to this capture?",
                                  QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
         return r == QMessageBox.Discard or (r == QMessageBox.Save and self.save())
 
@@ -927,7 +927,7 @@ class EditorWindow(QMainWindow):
             return
         img = QImage(str(path))
         if img.isNull():
-            QMessageBox.warning(self, "ScreenSnap", f"Could not open\n{path}")
+            QMessageBox.warning(self, "ClipShot", f"Could not open\n{path}")
             return
         self.insert_image(img)
 
@@ -1274,7 +1274,7 @@ class EditorWindow(QMainWindow):
         try:
             digest = document.save(path, flat, self.to_doc())
         except OSError as err:
-            QMessageBox.warning(self, "ScreenSnap", f"Could not save\n{path}\n\n{err}")
+            QMessageBox.warning(self, "ClipShot", f"Could not save\n{path}\n\n{err}")
             return False
         if path == self.path and self._digest not in (None, digest):
             document.forget(self._digest)    # the old version of this file is gone
@@ -1299,11 +1299,11 @@ class EditorWindow(QMainWindow):
 
     def _update_title(self) -> None:
         if self.mode == "empty":
-            self.setWindowTitle("ScreenSnap")
+            self.setWindowTitle("ClipShot")
             return
         name = self.path.name if self.path else "Untitled"
         dirty = "" if self.mode != "image" or self.undo.isClean() else " •"
-        self.setWindowTitle(f"{name}{dirty} – ScreenSnap")
+        self.setWindowTitle(f"{name}{dirty} – ClipShot")
 
     def _update_status(self) -> None:
         img = self.scene.base_image

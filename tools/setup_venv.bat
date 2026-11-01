@@ -18,7 +18,7 @@ if errorlevel 1 (
         exit /b 1
     )
 )
-echo Installing ScreenSnap's packages - first run only, about 140 MB. This takes a few minutes...
+echo Installing ClipShot's packages - first run only, about 140 MB. This takes a few minutes...
 .venv\Scripts\python.exe -m pip install --disable-pip-version-check -r requirements.txt
 if errorlevel 1 (
     echo Installing the packages failed.

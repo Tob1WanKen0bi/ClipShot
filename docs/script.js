@@ -1,4 +1,4 @@
-// ScreenSnap website: theme button, enlarging screenshots, and the light/dark comparison.
+// ClipShot website: theme button, enlarging screenshots, and the light/dark comparison.
 // The page works without it; this only adds conveniences.
 (function () {
   "use strict";
@@ -29,8 +29,8 @@
         root.dataset.theme = next;
       }
       try {
-        if (root.dataset.theme) localStorage.setItem("screensnap-theme", root.dataset.theme);
-        else localStorage.removeItem("screensnap-theme");
+        if (root.dataset.theme) localStorage.setItem("clipshot-theme", root.dataset.theme);
+        else localStorage.removeItem("clipshot-theme");
       } catch (e) {}
       label();
     });

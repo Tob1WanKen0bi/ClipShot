@@ -15,8 +15,8 @@ from PySide6.QtCore import QStandardPaths
 IS_WIN = sys.platform == "win32"
 NO_WINDOW = 0x08000000 if IS_WIN else 0      # CREATE_NO_WINDOW: no console flash
 VIDEO_SUFFIXES = (".mp4",)
-INSTALL_HINT = ("ScreenSnap uses ffmpeg to record and export videos, but could not find it.\n\n"
-                + ("Let ScreenSnap download it, or install it yourself with:\n"
+INSTALL_HINT = ("ClipShot uses ffmpeg to record and export videos, but could not find it.\n\n"
+                + ("Let ClipShot download it, or install it yourself with:\n"
                    "    winget install Gyan.FFmpeg\nand try again, or set its path in Settings."
                    if IS_WIN else
                    "Someone with admin rights can install it with the package manager. On "
@@ -29,7 +29,7 @@ def is_video(path: Path) -> bool:
 
 
 def find_ffmpeg(configured: str = "") -> str | None:
-    """The ffmpeg to use: the one set in Settings, an installed one, or the copy ScreenSnap
+    """The ffmpeg to use: the one set in Settings, an installed one, or the copy ClipShot
     downloaded itself (see ffmpeg_setup)."""
     if configured and Path(configured).is_file():
         return configured
@@ -59,7 +59,7 @@ def _installed_ffmpeg() -> str | None:
 
 
 def managed_dir() -> Path:
-    """Where ScreenSnap keeps the ffmpeg it downloads when none is installed."""
+    """Where ClipShot keeps the ffmpeg it downloads when none is installed."""
     base = QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation)
     return Path(base) / "ffmpeg"
 

@@ -1,4 +1,4 @@
-"""Renders the website's screenshots (docs/img) from ScreenSnap's real widgets.
+"""Renders the website's screenshots (docs/img) from ClipShot's real widgets.
 
 Everything is drawn from demo content, with a throwaway settings file and save folder, so the
 script never reads your screen and leaves your settings, captures and edits alone. Run it
@@ -25,7 +25,7 @@ os.environ["QT_SCALE_FACTOR"] = "2"
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 OUT = ROOT / "docs" / "img"
-TMP = Path(tempfile.mkdtemp(prefix="screensnap-docs-"))
+TMP = Path(tempfile.mkdtemp(prefix="clipshot-docs-"))
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSettings, Qt  # noqa: E402
 from PySide6.QtGui import (QColor, QFont, QGuiApplication, QImage, QLinearGradient,  # noqa: E402
@@ -33,14 +33,14 @@ from PySide6.QtGui import (QColor, QFont, QGuiApplication, QImage, QLinearGradie
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 app = QApplication(sys.argv[:1])
-app.setApplicationName("ScreenSnap")
-app.setOrganizationName("ScreenSnap")
+app.setApplicationName("ClipShot")
+app.setOrganizationName("ClipShot")
 
-from screensnap import capture, document, icons, media, recorder, scrolling, theme  # noqa: E402
-from screensnap.editor import EditorWindow  # noqa: E402
-from screensnap.editor.window import StylePopup  # noqa: E402
-from screensnap.settings import Settings  # noqa: E402
-from screensnap.settings_dialog import SettingsDialog  # noqa: E402
+from clipshot import capture, document, icons, media, recorder, scrolling, theme  # noqa: E402
+from clipshot.editor import EditorWindow  # noqa: E402
+from clipshot.editor.window import StylePopup  # noqa: E402
+from clipshot.settings import Settings  # noqa: E402
+from clipshot.settings_dialog import SettingsDialog  # noqa: E402
 
 # keep the editable layers and video thumbnails of the demo captures out of the real app data
 document.edits_dir = lambda: (TMP / "edits").mkdir(exist_ok=True) or TMP / "edits"
@@ -49,7 +49,7 @@ _thumbs.mkdir()
 media.thumb_path = lambda video: _thumbs / f"{video.stem}.png"
 
 DPR = 2                                   # device pixels per logical pixel in every picture
-SHOWN_FOLDER = r"C:\Users\you\Pictures\ScreenSnap"   # instead of this PC's real path
+SHOWN_FOLDER = r"C:\Users\you\Pictures\ClipShot"   # instead of this PC's real path
 # the editor is this wide anyway: the video page's controls and hint line need the room
 EDITOR_SIZE = (1525, 950)
 
@@ -487,7 +487,7 @@ def annotations(parts: dict[str, QRectF]) -> list[dict]:
 
 # ---------------------------------------------------------------------- shots
 def make_demo_folder(settings, dash, parts, desk, scroll_img) -> dict[str, Path]:
-    folder = TMP / "Pictures" / "ScreenSnap"
+    folder = TMP / "Pictures" / "ClipShot"
     folder.mkdir(parents=True)
     settings.save_dir = folder
     files = {

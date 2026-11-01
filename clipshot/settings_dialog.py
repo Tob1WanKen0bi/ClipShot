@@ -24,7 +24,7 @@ class SettingsDialog(QDialog):
     def __init__(self, settings, parent=None) -> None:
         super().__init__(parent)
         self.settings = settings
-        self.setWindowTitle("ScreenSnap settings")
+        self.setWindowTitle("ClipShot settings")
         self.setMinimumWidth(560)
         form = QFormLayout(self)
 
@@ -72,7 +72,7 @@ class SettingsDialog(QDialog):
                      "Application…</i>" if os.environ.get("KDE_SESSION_VERSION") == "5" else
                      "<i>System Settings › Keyboard › Shortcuts</i>, choose <i>Add New › "
                      "Application</i>")
-            hint.setText(f"Keyboard shortcuts: in KDE, open {where}, pick ScreenSnap and "
+            hint.setText(f"Keyboard shortcuts: in KDE, open {where}, pick ClipShot and "
                          "give its actions (Capture, Capture previous area, Scrolling capture, "
                          "Record video) the keys you like. Press the video shortcut again to stop "
                          "a recording.")
@@ -89,7 +89,7 @@ class SettingsDialog(QDialog):
         self.autosave.setChecked(settings.autosave_edits)
         self.autoscroll = QCheckBox("Scroll automatically during scrolling capture")
         self.autoscroll.setChecked(settings.auto_scroll)
-        self.startup = QCheckBox("Start ScreenSnap when I sign in")
+        self.startup = QCheckBox("Start ClipShot when I sign in")
         self.startup.setChecked(settings.start_with_os)
         for cb in (self.clip, self.editor, self.autosave, self.autoscroll, self.startup):
             form.addRow("", cb)
@@ -121,7 +121,7 @@ class SettingsDialog(QDialog):
         self.ffmpeg_status.setStyleSheet("color:gray;")
         self.get_ffmpeg = QPushButton("Download ffmpeg…")
         self.get_ffmpeg.setToolTip(f"Downloads ffmpeg from {ffmpeg_setup.SOURCE} "
-                                   f"({ffmpeg_setup.SIZE_HINT}) into ScreenSnap's own folder")
+                                   f"({ffmpeg_setup.SIZE_HINT}) into ClipShot's own folder")
         self.get_ffmpeg.clicked.connect(self._download_ffmpeg)
         form.addRow("", _row(self.ffmpeg_status, self.get_ffmpeg))
         self.mic = QComboBox()
@@ -165,13 +165,13 @@ class SettingsDialog(QDialog):
         exe = media.find_ffmpeg(self.ffmpeg.text().strip())
         self.ffmpeg_status.setToolTip(exe or "")
         if exe and exe == media.managed_ffmpeg():
-            self.ffmpeg_status.setText("Downloaded by ScreenSnap – video recording and export "
+            self.ffmpeg_status.setText("Downloaded by ClipShot – video recording and export "
                                        "are ready")
         elif exe:
             self.ffmpeg_status.setText("Found – video recording and export are ready "
                                        "(hover to see where)")
         elif ffmpeg_setup.can_download():
-            self.ffmpeg_status.setText("Not installed yet. ScreenSnap offers to download it "
+            self.ffmpeg_status.setText("Not installed yet. ClipShot offers to download it "
                                        "the first time you record or export a video.")
         else:
             self.ffmpeg_status.setText("ffmpeg not found – video recording is off. On Rocky "

@@ -1,7 +1,7 @@
 """Getting ffmpeg when it is missing.
 
-ScreenSnap doesn't ship ffmpeg. The first time a recording or an export needs it and none is
-installed, ScreenSnap asks, then downloads a build, checks it against the published SHA-256
+ClipShot doesn't ship ffmpeg. The first time a recording or an export needs it and none is
+installed, ClipShot asks, then downloads a build, checks it against the published SHA-256
 and unpacks only the ffmpeg program into its own app data folder. Nothing is installed
 system-wide, so no admin rights are needed.
 
@@ -75,7 +75,7 @@ def ensure_ffmpeg(settings, parent=None, purpose: str = "record and export video
     if exe:
         return exe
     if not can_download():
-        QMessageBox.information(parent, "ScreenSnap", media.INSTALL_HINT)
+        QMessageBox.information(parent, "ClipShot", media.INSTALL_HINT)
         return None
     if not ask_install(parent, purpose):
         return None
@@ -84,11 +84,11 @@ def ensure_ffmpeg(settings, parent=None, purpose: str = "record and export video
 
 def ask_install(parent, purpose: str) -> bool:
     box = QMessageBox(parent)
-    box.setWindowTitle("ScreenSnap")
+    box.setWindowTitle("ClipShot")
     box.setIcon(QMessageBox.Question)
-    box.setText(f"ScreenSnap needs ffmpeg to {purpose}.")
+    box.setText(f"ClipShot needs ffmpeg to {purpose}.")
     box.setInformativeText(
-        f"ffmpeg is free. ScreenSnap can download it for you now ({SIZE_HINT}, from {SOURCE}) "
+        f"ffmpeg is free. ClipShot can download it for you now ({SIZE_HINT}, from {SOURCE}) "
         "and keep it in its own folder; nothing else on your computer changes, and no admin "
         f"rights are needed.\n\n{SELF_INSTALL}")
     install_btn = box.addButton("Download and install", QMessageBox.AcceptRole)
@@ -103,7 +103,7 @@ def install(parent=None) -> str | None:
     dlg = DownloadDialog(parent)
     dlg.exec()
     if dlg.error:
-        QMessageBox.warning(parent, "ScreenSnap",
+        QMessageBox.warning(parent, "ClipShot",
                             f"ffmpeg could not be installed.\n\n{dlg.error}\n\nYou can try "
                             f"again. {SELF_INSTALL}")
     return dlg.result_path
@@ -163,7 +163,7 @@ class DownloadDialog(QDialog):
     # ------------------------------------------------------------ steps
     def _get(self, url: str) -> QNetworkReply:
         req = QNetworkRequest(QUrl(url))
-        req.setHeader(QNetworkRequest.UserAgentHeader, "ScreenSnap")
+        req.setHeader(QNetworkRequest.UserAgentHeader, "ClipShot")
         self._reply = self.net.get(req)
         return self._reply
 

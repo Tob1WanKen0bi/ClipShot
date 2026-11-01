@@ -1,4 +1,4 @@
-/* ScreenSnap website.
+/* ClipShot website.
    Colours are tokens. Dark mode follows the system unless the visitor picks a theme with the
    button in the header, which sets data-theme="light" or "dark" on <html>. */
 
@@ -12,7 +12,7 @@
   --muted: #5a616e;
   --faint: #868c98;
   --border: #e2e4ea;
-  --accent: #ea580c;          /* ScreenSnap's orange capture frame */
+  --accent: #ea580c;          /* ClipShot's orange capture frame */
   --accent-strong: #c2410c;   /* buttons and links: enough contrast for text */
   --accent-hover: #9a3412;
   --accent-soft: #fff1e7;
@@ -467,6 +467,7 @@ dl.settings dd { margin: 3px 0 0; color: var(--muted); }
 .footer-inner { display: flex; gap: 24px 40px; justify-content: space-between; flex-wrap: wrap; align-items: flex-start; }
 .footer-inner .brand { margin-bottom: 8px; }
 .footer-inner p { margin: 0; max-width: 34em; }
+.footer-inner .footer-legal { margin-top: 12px; font-size: 0.85rem; }
 .footer-links { display: flex; flex-wrap: wrap; gap: 6px 18px; list-style: none; padding: 0; margin: 0; }
 .footer-links li { margin: 0; }
 .footer-links a { color: var(--muted); text-decoration: none; }

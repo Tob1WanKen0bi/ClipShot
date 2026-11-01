@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ScreenSnap – screenshots and screen recordings, marked up in seconds</title>
-<meta name="description" content="ScreenSnap takes screenshots and screen recordings with one key, then opens them in a simple editor for arrows, text, numbered steps and blurring. For Windows 11 and Linux.">
+<title>ClipShot – screenshots and screen recordings, marked up in seconds</title>
+<meta name="description" content="ClipShot takes screenshots and screen recordings with one key, then opens them in a simple editor for arrows, text, numbered steps and blurring. For Windows 11 and Linux.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fbfbfc" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0e1014" media="(prefers-color-scheme: dark)">
@@ -15,14 +15,14 @@
 <script>
   // a theme picked earlier with the header button, applied before the page paints
   try {
-    var t = localStorage.getItem("screensnap-theme");
+    var t = localStorage.getItem("clipshot-theme");
     if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
   } catch (e) {}
 </script>
 <script src="script.js" defer></script>
 </head>
 <body>
-<!-- ScreenSnap's own toolbar icons (screensnap/icons.py), plus a few for this page -->
+<!-- ClipShot's own toolbar icons (clipshot/icons.py), plus a few for this page -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
     <symbol id="i-capture" viewBox="0 0 24 24"><path d="M3 8V4.5A1.5 1.5 0 014.5 3H8M16 3h3.5A1.5 1.5 0 0121 4.5V8M21 16v3.5a1.5 1.5 0 01-1.5 1.5H16M8 21H4.5A1.5 1.5 0 013 19.5V16"/><circle cx="12" cy="12" r="3.5"/></symbol>
@@ -66,7 +66,7 @@
 
 <header class="site-header">
   <div class="container header-inner">
-    <a class="brand" href="#top"><img src="assets/logo.png" alt="" width="34" height="34">ScreenSnap</a>
+    <a class="brand" href="#top"><img src="assets/logo.png" alt="" width="34" height="34">ClipShot</a>
     <nav class="site-nav" aria-label="Sections">
       <a href="#features">Features</a>
       <a href="#get-started">Get started</a>
@@ -89,9 +89,9 @@
     <span class="eyebrow"><svg class="icon"><use href="#i-capture"/></svg>Screenshots and screen recordings for Windows and Linux</span>
     <h1><span class="nowrap">Capture it.</span> <span class="nowrap">Mark it up.</span><br> <span class="accent nowrap">Share it.</span></h1>
     <p class="lead">Press one key to grab any part of your screen or record a video of it.
-      ScreenSnap opens the result in a simple editor where you add arrows, text, numbered steps and
-      highlights, or blur out private details. It works like SnagIt, with an editor that feels like
-      the Windows Snipping Tool.</p>
+      ClipShot opens the result in a simple editor where you add arrows, text, numbered steps and
+      highlights, or blur out private details. It works in the spirit of Snagit, with an editor
+      that feels like the Windows Snipping Tool, and it is free software.</p>
     <div class="hero-actions">
       <a class="btn btn-primary" href="#get-started">Get started</a>
       <a class="btn btn-secondary" href="#features">See what it can do</a>
@@ -102,8 +102,8 @@
       <li><svg class="icon"><use href="#i-check"/></svg>Saved and copied automatically</li>
     </ul>
     <figure class="shot hero-shot">
-      <a class="zoom only-light" href="img/editor-light.webp"><img src="img/editor-light.webp" width="1525" height="950" alt="The ScreenSnap editor showing a screenshot of a dashboard, marked up with numbered steps, an arrow, a text label, a rectangle, a circled number, a highlight and a blurred column of email addresses. A row of recent captures runs along the bottom."></a>
-      <a class="zoom only-dark" href="img/editor-dark.webp"><img src="img/editor-dark.webp" width="1525" height="950" alt="The ScreenSnap editor in dark mode with the same marked-up dashboard screenshot." loading="lazy"></a>
+      <a class="zoom only-light" href="img/editor-light.webp"><img src="img/editor-light.webp" width="1525" height="950" alt="The ClipShot editor showing a screenshot of a dashboard, marked up with numbered steps, an arrow, a text label, a rectangle, a circled number, a highlight and a blurred column of email addresses. A row of recent captures runs along the bottom."></a>
+      <a class="zoom only-dark" href="img/editor-dark.webp"><img src="img/editor-dark.webp" width="1525" height="950" alt="The ClipShot editor in dark mode with the same marked-up dashboard screenshot." loading="lazy"></a>
     </figure>
   </div>
 </section>
@@ -114,7 +114,7 @@
     <div class="section-head center">
       <span class="kicker">The basics</span>
       <h2>Three steps, a few seconds</h2>
-      <p>No menus to dig through. Once ScreenSnap is running, everything starts with a key press.</p>
+      <p>No menus to dig through. Once ClipShot is running, everything starts with a key press.</p>
     </div>
     <ol class="quick">
       <li>
@@ -163,7 +163,7 @@
       <a class="feature" href="#scrolling">
         <span class="badge-icon"><svg class="icon"><use href="#i-scroll"/></svg></span>
         <h3>Scrolling capture</h3>
-        <p>ScreenSnap scrolls a long page for you and stitches it into one tall picture.</p>
+        <p>ClipShot scrolls a long page for you and stitches it into one tall picture.</p>
         <span class="more">How it works →</span>
       </a>
       <a class="feature" href="#recording">
@@ -193,7 +193,7 @@
       <a class="feature" href="#themes">
         <span class="badge-icon"><svg class="icon"><use href="#i-theme"/></svg></span>
         <h3>Light and dark</h3>
-        <p>Pick light or dark, or let ScreenSnap follow your Windows setting.</p>
+        <p>Pick light or dark, or let ClipShot follow your Windows setting.</p>
         <span class="more">See both →</span>
       </a>
     </div>
@@ -246,7 +246,7 @@
         <h3>Long pages in one picture</h3>
         <p>A web page, a chat history or a long document rarely fits on the screen. Press
           <kbd>Ctrl</kbd>&nbsp;<kbd>Print</kbd>, then drag over the part that scrolls (or click the window).
-          ScreenSnap scrolls it for you and joins everything into one tall image.</p>
+          ClipShot scrolls it for you and joins everything into one tall image.</p>
         <ul class="ticks">
           <li>It stops by itself at the bottom, or click <strong>Done</strong> whenever you have enough.</li>
           <li>Turn off <strong>Auto-scroll</strong> on the bar to scroll yourself, at your own pace.</li>
@@ -334,7 +334,7 @@
           <li><strong>Right-click</strong> a capture to copy, rename, show it in its folder or move it to the recycle bin.</li>
           <li><strong>Drag</strong> one onto the open capture to combine pictures, or drag it straight into an email or chat.</li>
           <li>Older captures stay in the folder; the folder button in the top bar opens it.</li>
-          <li>Captures are saved to <code>Pictures\ScreenSnap</code> unless you choose another folder in <a href="#settings">Settings</a>.</li>
+          <li>Captures are saved to <code>Pictures\ClipShot</code> unless you choose another folder in <a href="#settings">Settings</a>.</li>
         </ul>
       </div>
       <figure class="shot">
@@ -370,7 +370,7 @@
     <div class="section-head center">
       <span class="kicker">Get started</span>
       <h2>Set up in a few minutes</h2>
-      <p>You don't need admin rights on either system. You need a copy of the ScreenSnap folder,
+      <p>You don't need admin rights on either system. You need a copy of the ClipShot folder,
         and an internet connection the first time.</p>
     </div>
 
@@ -381,7 +381,7 @@
           <div><h3>Windows 11</h3><p>Run it straight from the folder, or build a program file.</p></div>
         </div>
         <ol class="steps">
-          <li><strong>Get the ScreenSnap folder</strong>
+          <li><strong>Get the ClipShot folder</strong>
             <p>Copy it to your computer, for example into <code>Documents</code>.</p></li>
           <li><strong>Start it</strong>
             <div class="choice">
@@ -392,16 +392,16 @@
             </div>
             <div class="choice">
               <p><strong>As a program file:</strong> double-click <code>build.bat</code>. You get
-                <code>dist\ScreenSnap\ScreenSnap.exe</code>, which starts without Python. For a single
+                <code>dist\ClipShot\ClipShot.exe</code>, which starts without Python. For a single
                 file you can copy to another PC, run <code>build.bat onefile</code> instead (type it in a
-                Command Prompt opened in the folder); you get <code>dist\ScreenSnap.exe</code>.</p>
+                Command Prompt opened in the folder); you get <code>dist\ClipShot.exe</code>.</p>
             </div></li>
-          <li><strong>Let ScreenSnap have the <kbd>Print</kbd> key</strong>
+          <li><strong>Let ClipShot have the <kbd>Print</kbd> key</strong>
             <p>Windows 11 gives it to its own Snipping Tool. Open <em>Settings › Accessibility ›
               Keyboard</em> and turn off <em>Use the Print screen key to open screen capture</em>.
-              Or choose other keys in ScreenSnap's <a href="#settings">settings</a>.</p></li>
+              Or choose other keys in ClipShot's <a href="#settings">settings</a>.</p></li>
           <li><strong>Find it in the tray</strong>
-            <p>ScreenSnap keeps running among the small icons next to the clock, even after you close
+            <p>ClipShot keeps running among the small icons next to the clock, even after you close
               the editor, so the keys always work. Click the icon to capture; double-click it to
               open the editor.</p></li>
         </ol>
@@ -413,21 +413,21 @@
           <div><h3>Linux</h3><p>Made for Rocky Linux 9 with KDE Plasma.</p></div>
         </div>
         <ol class="steps">
-          <li><strong>Get the ScreenSnap folder</strong>
+          <li><strong>Get the ClipShot folder</strong>
             <p>Copy or clone it anywhere in your home folder.</p></li>
           <li><strong>Run the setup once</strong>
             <p>Open a terminal in the folder and type:</p>
             <pre><code>bash install-linux.sh</code></pre>
-            <p>It needs no admin rights and never uses <code>sudo</code>. It downloads ScreenSnap's
-              parts (about 140&nbsp;MB) into the folder and adds <strong>ScreenSnap</strong> to the
+            <p>It needs no admin rights and never uses <code>sudo</code>. It downloads ClipShot's
+              parts (about 140&nbsp;MB) into the folder and adds <strong>ClipShot</strong> to the
               application menu. If system packages are missing, it lists them with the commands to
-              give to someone with admin rights; ScreenSnap works without them. Run it again after
-              moving the folder or updating ScreenSnap.</p></li>
+              give to someone with admin rights; ClipShot works without them. Run it again after
+              moving the folder or updating ClipShot.</p></li>
           <li><strong>Give it keyboard shortcuts</strong>
             <p>Linux has no way for apps to claim keys, so you set them in KDE: open
               <em>System Settings › Keyboard › Shortcuts › Add New › Application</em>
               (Plasma 5: <em>System Settings › Shortcuts › Shortcuts › Add Application…</em>), pick
-              ScreenSnap and give its actions keys: <strong>Capture</strong>, <strong>Capture previous
+              ClipShot and give its actions keys: <strong>Capture</strong>, <strong>Capture previous
               area</strong>, <strong>Scrolling capture</strong> and <strong>Record video</strong>.
               <kbd>Print</kbd> belongs to Spectacle at first, so free it there.</p></li>
           <li><strong>Choose “Plasma (X11)” when you log in</strong>
@@ -442,7 +442,7 @@
       <div class="note">
         <svg class="icon"><use href="#i-film"/></svg>
         <div>
-          <p><strong>Videos need ffmpeg, and ScreenSnap fetches it for you.</strong> The first time you
+          <p><strong>Videos need ffmpeg, and ClipShot fetches it for you.</strong> The first time you
             record or export a video, it offers to download it: about 115&nbsp;MB on Windows, 150&nbsp;MB
             on Linux, from the builds linked on ffmpeg.org. It checks the download and keeps it in its
             own folder, so no admin rights are needed.</p>
@@ -452,13 +452,13 @@
       <div class="note neutral">
         <svg class="icon"><use href="#i-terminal"/></svg>
         <div>
-          <p><strong>Starting actions from a launcher (Linux).</strong> The shortcuts run ScreenSnap
+          <p><strong>Starting actions from a launcher (Linux).</strong> The shortcuts run ClipShot
             with an option, which works from any launcher or script too:</p>
           <pre><code>./run.sh --capture
 ./run.sh --previous
 ./run.sh --scroll
 ./run.sh --video</code></pre>
-          <p>A running ScreenSnap picks the action up. Running <code>--video</code> again stops a recording.</p>
+          <p>A running ClipShot picks the action up. Running <code>--video</code> again stops a recording.</p>
         </div>
       </div>
     </div>
@@ -481,7 +481,7 @@
           <summary>Take a screenshot</summary>
           <div class="card-body">
             <ol>
-              <li>Press <kbd>Print</kbd>, click <strong>Capture</strong> in the editor, or click the ScreenSnap icon in the tray.</li>
+              <li>Press <kbd>Print</kbd>, click <strong>Capture</strong> in the editor, or click the ClipShot icon in the tray.</li>
               <li>Drag a box around what you need, or click a window. Turn the mouse wheel to pick a smaller part of the window first.</li>
               <li>Let go. The screenshot is saved, copied, and opens in the editor.</li>
             </ol>
@@ -491,7 +491,7 @@
         <details class="card">
           <summary>Capture the same area again</summary>
           <div class="card-body">
-            <p>Press <kbd>Ctrl</kbd>&nbsp;<kbd>Shift</kbd>&nbsp;<kbd>Print</kbd>. ScreenSnap captures the area of your last screenshot straight away. You can also choose <strong>Capture previous area</strong> from the arrow beside <strong>Capture</strong> or from the tray icon's menu.</p>
+            <p>Press <kbd>Ctrl</kbd>&nbsp;<kbd>Shift</kbd>&nbsp;<kbd>Print</kbd>. ClipShot captures the area of your last screenshot straight away. You can also choose <strong>Capture previous area</strong> from the arrow beside <strong>Capture</strong> or from the tray icon's menu.</p>
           </div>
         </details>
         <details class="card">
@@ -511,7 +511,7 @@
             <ol>
               <li>Scroll to the top of the page.</li>
               <li>Press <kbd>Ctrl</kbd>&nbsp;<kbd>Print</kbd> and drag over the part that scrolls, or click the window.</li>
-              <li>ScreenSnap scrolls down by itself. It stops at the end, or click <strong>Done</strong>.</li>
+              <li>ClipShot scrolls down by itself. It stops at the end, or click <strong>Done</strong>.</li>
             </ol>
             <p>If the page moves strangely (some pages animate while scrolling), turn off <strong>Auto-scroll</strong> and scroll slowly with the mouse wheel yourself.</p>
           </div>
@@ -529,7 +529,7 @@
               <li>Tick <strong>Microphone</strong> to record your voice, then click <strong>Record</strong>.</li>
               <li>When you're done, click <strong>Stop</strong> or press <kbd>Shift</kbd>&nbsp;<kbd>Print</kbd> again.</li>
             </ol>
-            <p>The video opens in the editor. The first time, ScreenSnap may ask to download ffmpeg, which it needs for videos.</p>
+            <p>The video opens in the editor. The first time, ClipShot may ask to download ffmpeg, which it needs for videos.</p>
           </div>
         </details>
         <details class="card">
@@ -645,7 +645,7 @@
     <div class="section-head center">
       <span class="kicker">Reference</span>
       <h2>Keyboard shortcuts</h2>
-      <p>The capture keys work everywhere while ScreenSnap runs. The rest work in the editor.</p>
+      <p>The capture keys work everywhere while ClipShot runs. The rest work in the editor.</p>
     </div>
 
     <div class="key-grid">
@@ -720,7 +720,7 @@
               <tr><td><kbd>Ctrl</kbd> + wheel</td><td>Zoom</td></tr>
               <tr><td class="keys"><kbd>Ctrl</kbd><kbd>0</kbd> / <kbd>Ctrl</kbd><kbd>1</kbd></td><td>Fit to window / actual size</td></tr>
               <tr><td><kbd>Space</kbd> + drag</td><td>Move around (or drag with the middle mouse button)</td></tr>
-              <tr><td class="keys"><kbd>Ctrl</kbd><kbd>W</kbd></td><td>Close the editor (ScreenSnap keeps running)</td></tr>
+              <tr><td class="keys"><kbd>Ctrl</kbd><kbd>W</kbd></td><td>Close the editor (ClipShot keeps running)</td></tr>
             </tbody>
           </table>
         </div>
@@ -764,13 +764,13 @@
     </div>
     <div class="settings-layout">
       <figure class="shot plain">
-        <a class="zoom" href="img/settings.webp"><img src="img/settings.webp" width="574" height="802" loading="lazy" alt="The ScreenSnap settings window with theme, save folder, file name pattern, hotkeys, screenshot delay, checkboxes for clipboard, editor, automatic saving, auto-scroll and starting at sign-in, pen tablet, ffmpeg and microphone."></a>
+        <a class="zoom" href="img/settings.webp"><img src="img/settings.webp" width="574" height="802" loading="lazy" alt="The ClipShot settings window with theme, save folder, file name pattern, hotkeys, screenshot delay, checkboxes for clipboard, editor, automatic saving, auto-scroll and starting at sign-in, pen tablet, ffmpeg and microphone."></a>
       </figure>
       <dl class="settings">
         <dt>Theme</dt>
         <dd>Light, dark, or the same as Windows.</dd>
         <dt>Save captures to</dt>
-        <dd>The folder for new screenshots and recordings. It starts as <code>Pictures\ScreenSnap</code>.</dd>
+        <dd>The folder for new screenshots and recordings. It starts as <code>Pictures\ClipShot</code>.</dd>
         <dt>File name pattern</dt>
         <dd>How new files are named. The codes stand for the date and time: <code>%Y</code> year,
           <code>%m</code> month, <code>%d</code> day, <code>%H</code> hour, <code>%M</code> minute,
@@ -789,7 +789,7 @@
           to be asked instead.</dd>
         <dt>Scroll automatically during scrolling capture</dt>
         <dd>Turn it off if you'd rather always scroll yourself.</dd>
-        <dt>Start ScreenSnap when I sign in</dt>
+        <dt>Start ClipShot when I sign in</dt>
         <dd>Starts it quietly in the tray, so the keys work from the start.</dd>
         <dt>Pen tablet<span class="tag">Windows</span></dt>
         <dd>Keep <strong>Windows Ink</strong> unless pen pressure doesn't work. For a Wacom tablet with
@@ -818,34 +818,34 @@
         <summary>When I press Print, the Windows Snipping Tool opens instead</summary>
         <div class="card-body">
           <p>Windows 11 keeps the key for itself. Open <em>Settings › Accessibility › Keyboard</em>,
-            turn off <em>Use the Print screen key to open screen capture</em>, then restart ScreenSnap.
-            Or pick different keys in ScreenSnap's settings. If any key is taken by another program,
-            ScreenSnap shows a notice saying which one.</p>
+            turn off <em>Use the Print screen key to open screen capture</em>, then restart ClipShot.
+            Or pick different keys in ClipShot's settings. If any key is taken by another program,
+            ClipShot shows a notice saying which one.</p>
         </div>
       </details>
       <details class="card">
         <summary>Where are my screenshots and videos?</summary>
         <div class="card-body">
-          <p>In <code>Pictures\ScreenSnap</code> (on Linux <code>~/Pictures/ScreenSnap</code>), unless
+          <p>In <code>Pictures\ClipShot</code> (on Linux <code>~/Pictures/ClipShot</code>), unless
             you chose another folder in Settings. The folder button in the editor's top bar opens it.
             Screenshots are PNG files, recordings MP4 files.</p>
         </div>
       </details>
       <details class="card">
-        <summary>I closed the editor. Is ScreenSnap still running?</summary>
+        <summary>I closed the editor. Is ClipShot still running?</summary>
         <div class="card-body">
           <p>Yes. It waits in the tray, among the small icons next to the clock (you may have to click
             the ^ arrow to see it). <strong>Click</strong> the icon to capture,
             <strong>double-click</strong> or <strong>middle-click</strong> it to open the editor, and
             <strong>right-click</strong> it for a menu with every action, Settings and
-            <strong>Quit ScreenSnap</strong>.</p>
+            <strong>Quit ClipShot</strong>.</p>
         </div>
       </details>
       <details class="card">
         <summary>Can I still change a screenshot after saving it?</summary>
         <div class="card-body">
           <p>Yes. Open it from the strip at the bottom of the editor and every arrow, text and shape is
-            still a separate object. ScreenSnap keeps these layers in its own private folder and
+            still a separate object. ClipShot keeps these layers in its own private folder and
             recognises the picture by its content, so renaming or moving the file doesn't matter. If
             another program changes the picture, it opens as a plain image.</p>
         </div>
@@ -860,17 +860,17 @@
       <details class="card">
         <summary>Do I need admin rights?</summary>
         <div class="card-body">
-          <p>No. On Windows, ScreenSnap runs from its folder and saves its settings for your user
+          <p>No. On Windows, ClipShot runs from its folder and saves its settings for your user
             only; the Python it needs can be installed for your user too. On Linux,
             <code>install-linux.sh</code> never uses <code>sudo</code>. ffmpeg, if it's downloaded,
-            goes into ScreenSnap's own folder.</p>
+            goes into ClipShot's own folder.</p>
         </div>
       </details>
       <details class="card">
-        <summary>Why does ScreenSnap want to download ffmpeg?</summary>
+        <summary>Why does ClipShot want to download ffmpeg?</summary>
         <div class="card-body">
           <p>ffmpeg is the free tool that records and converts videos. Screenshots don't need it. The
-            first time you record or export a video, ScreenSnap offers to download it from the official
+            first time you record or export a video, ClipShot offers to download it from the official
             builds linked on ffmpeg.org, checks that the download is intact, and keeps it in its own
             folder. Settings shows whether it's ready and has a <strong>Download ffmpeg…</strong>
             button.</p>
@@ -881,7 +881,7 @@
         <div class="card-body">
           <p>Tick <strong>Microphone</strong> on the recording bar before clicking
             <strong>Record</strong>. If you have more than one microphone, choose the right one in
-            Settings. ScreenSnap records your microphone, not the sound your computer plays.</p>
+            Settings. ClipShot records your microphone, not the sound your computer plays.</p>
         </div>
       </details>
       <details class="card">
@@ -906,7 +906,7 @@
         <div class="card-body">
           <p>Pressure normally comes through Windows Ink. If your Wacom driver has Windows Ink turned
             off, open <strong>Settings › Pen tablet</strong> and choose <strong>Wintab</strong>.
-            ScreenSnap then reads the pressure (and the eraser end) from the tablet driver directly.</p>
+            ClipShot then reads the pressure (and the eraser end) from the tablet driver directly.</p>
         </div>
       </details>
       <details class="card">
@@ -919,9 +919,9 @@
         </div>
       </details>
       <details class="card">
-        <summary>How do I start ScreenSnap automatically?</summary>
+        <summary>How do I start ClipShot automatically?</summary>
         <div class="card-body">
-          <p>Tick <strong>Start ScreenSnap when I sign in</strong> in Settings. It then starts quietly
+          <p>Tick <strong>Start ClipShot when I sign in</strong> in Settings. It then starts quietly
             in the tray each time you sign in.</p>
         </div>
       </details>
@@ -934,9 +934,12 @@
 <footer class="site-footer">
   <div class="container footer-inner">
     <div>
-      <a class="brand" href="#top"><img src="assets/logo.png" alt="" width="34" height="34">ScreenSnap</a>
+      <a class="brand" href="#top"><img src="assets/logo.png" alt="" width="34" height="34">ClipShot</a>
       <p>Screenshots and screen recordings for Windows 11 and Linux, with an editor for arrows, text,
         steps and blurring. Built with Python and Qt.</p>
+      <p class="footer-legal">Free software under the GNU GPL, version 3 or later. Snagit is a
+        trademark of TechSmith Corporation; Windows and Snipping Tool are trademarks of Microsoft
+        Corporation. ClipShot is not affiliated with either company.</p>
     </div>
     <ul class="footer-links">
       <li><a href="#features">Features</a></li>

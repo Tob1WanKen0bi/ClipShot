@@ -1,4 +1,4 @@
-"""Writes assets/screensnap.ico (used for the .exe) and .png from the built-in app icon."""
+"""Writes assets/clipshot.ico (used for the .exe) and .png from the built-in app icon."""
 import struct
 import sys
 from pathlib import Path
@@ -10,7 +10,7 @@ from PySide6.QtCore import QBuffer, QIODevice  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 
 app = QGuiApplication(sys.argv)
-from screensnap.icons import APP_ICON_SIZES, app_icon_image  # noqa: E402
+from clipshot.icons import APP_ICON_SIZES, app_icon_image  # noqa: E402
 
 
 def png_bytes(size: int) -> bytes:
@@ -33,7 +33,7 @@ def write_ico(path: Path) -> None:
     path.write_bytes(struct.pack("<HHH", 0, 1, len(images)) + entries + b"".join(images))
 
 
-out = ROOT / "assets" / "screensnap.ico"
+out = ROOT / "assets" / "clipshot.ico"
 out.parent.mkdir(exist_ok=True)
 write_ico(out)
 app_icon_image(256).save(str(out.with_suffix(".png")), "PNG")

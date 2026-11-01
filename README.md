@@ -1,31 +1,37 @@
-# ScreenSnap
+# ClipShot
 
-A SnagIt-style screenshot and screen-recording tool with a Windows Snipping Tool-style editor.
-Screenshots are saved as PNG and recordings as MP4, which you can export as MP4 or GIF.
-Built with Python and Qt (PySide6). It runs on Windows 11 (first priority) and on Linux
-(set up for Rocky Linux 9 with KDE Plasma; see [Linux](#linux-rocky-linux-9-with-kde-plasma)).
+A free screenshot and screen-recording tool in the spirit of Snagit, with an editor that works
+like the Windows Snipping Tool. Screenshots are saved as PNG and recordings as MP4, which you
+can export as MP4 or GIF. Built with Python and Qt (PySide6). It runs on Windows 11 (first
+priority) and on Linux (set up for Rocky Linux 9 with KDE Plasma; see
+[Linux](#linux-rocky-linux-9-with-kde-plasma)). ClipShot is free software under the GPL; see
+[License](#license).
+
+ClipShot used to be called ScreenSnap. On its first start it takes over ScreenSnap's settings,
+editable annotations, downloaded ffmpeg and captures folder, and replaces its "start when I sign
+in" entry. On Linux, give the keyboard shortcuts to ClipShot again (see below).
 
 ## Run
 
 ```bat
 run.bat            :: Windows, from source (creates .venv on first start)
-build.bat          :: builds a standalone dist\ScreenSnap\ScreenSnap.exe
-build.bat onefile  :: builds dist\ScreenSnap.exe, a single file to copy to another PC
+build.bat          :: builds a standalone dist\ClipShot\ClipShot.exe
+build.bat onefile  :: builds dist\ClipShot.exe, a single file to copy to another PC
 ```
 ```sh
 bash install-linux.sh   # Linux (made for Rocky Linux 9 + KDE): sets it up, adds a menu entry
 ./run.sh                # Linux, from source
 ```
 
-Starting ScreenSnap opens the editor with your newest capture. It keeps running in the system
+Starting ClipShot opens the editor with your newest capture. It keeps running in the system
 tray when you close the editor, so the hotkeys keep working. Left-click the tray icon to
 capture; middle- or double-click it to open the editor again.
 
-Video recording and export use **ffmpeg**. If it isn't installed, ScreenSnap offers to download
+Video recording and export use **ffmpeg**. If it isn't installed, ClipShot offers to download
 it the first time you record or export a video: on Windows about 115 MB from gyan.dev, on Linux
 about 150 MB of BtbN's static build from GitHub (both linked from ffmpeg.org). It checks the
-download's SHA-256 and keeps ffmpeg in its own folder, `%LOCALAPPDATA%\ScreenSnap\ScreenSnap\ffmpeg`
-(`~/.local/share/ScreenSnap/ScreenSnap/ffmpeg` on Linux), so no admin rights are needed. An
+download's SHA-256 and keeps ffmpeg in its own folder, `%LOCALAPPDATA%\ClipShot\ClipShot\ffmpeg`
+(`~/.local/share/ClipShot/ClipShot/ffmpeg` on Linux), so no admin rights are needed. An
 ffmpeg you installed yourself (for example with `winget install Gyan.FFmpeg`) is used instead,
 and Settings can point to a specific one.
 
@@ -35,21 +41,21 @@ and Settings can point to a specific one.
 |---|---|
 | `Print` | Freezes the screen. **Drag** to select a region, or **click** to capture the highlighted window. Use the **mouse wheel** to switch between the window and smaller UI elements inside it. A magnifier shows pixel coordinates and colours. Press `Esc` or right-click to cancel. |
 | `Ctrl+Shift+Print` | Captures exactly the same area as the last screenshot, without selecting again (the screenshot delay applies). Also in the menu of the arrow beside **Capture** and in the tray menu. Before the first screenshot, you pick the area as usual. |
-| `Ctrl+Print` | Scrolling capture: select the scrollable area (or click a window). ScreenSnap scrolls it automatically and stitches the frames into one tall PNG. Turn off **Auto-scroll** to scroll yourself. Click **Done** to finish. |
+| `Ctrl+Print` | Scrolling capture: select the scrollable area (or click a window). ClipShot scrolls it automatically and stitches the frames into one tall PNG. Turn off **Auto-scroll** to scroll yourself. Click **Done** to finish. |
 | `Shift+Print` | Record a video: drag an area, click a window, or press `Enter` for the whole screen. Tick **Microphone** to record sound, then click **Record**. Press **Stop** (or the hotkey again) to finish, or **Discard** to throw it away. The frame and the bar are not recorded. |
 
 The same three buttons sit at the top of the editor. The editor hides itself while you capture.
 
 > **Windows 11 note:** Windows uses the Print key for its own Snipping Tool by default. To use it
-> for ScreenSnap, turn off *Settings › Accessibility › Keyboard › Use the Print screen key to open
-> screen capture*. You can also choose different hotkeys in ScreenSnap's settings.
+> for ClipShot, turn off *Settings › Accessibility › Keyboard › Use the Print screen key to open
+> screen capture*. You can also choose different hotkeys in ClipShot's settings.
 
-Each capture is saved immediately to `Pictures\ScreenSnap` (you can change this in Settings),
+Each capture is saved immediately to `Pictures\ClipShot` (you can change this in Settings),
 copied to the clipboard, and opened in the editor.
 
 ## Editor
 
-Like SnagIt, there is one editor window:
+There is one editor window, as in Snagit:
 
 - **Top bar:** capture, scrolling capture and record video; undo and redo; copy, save, save as
   and drag out; the captures folder, settings, and the light/dark theme switch.
@@ -85,7 +91,7 @@ Other controls:
   background. Every tool remembers its settings, and the editor starts with the tool you used
   last.
 - **Pen tablets:** pressure works through Windows Ink. For a Wacom whose driver has Windows Ink
-  turned off, set **Settings › Pen tablet** to **Wintab**; ScreenSnap then reads the pressure
+  turned off, set **Settings › Pen tablet** to **Wintab**; ClipShot then reads the pressure
   (and the eraser end) from the tablet driver directly. Settings shows whether a Wintab driver
   was found.
 - **The canvas grows:** an element that reaches past the edge makes the canvas larger
@@ -114,7 +120,7 @@ recording itself stays untouched, so you can export it again with different sett
 
 Every file is a normal, flattened PNG, so it is safe to share: nothing that was pixelated or
 covered can be recovered from it. The editable layers are kept privately in
-`%LOCALAPPDATA%\ScreenSnap\ScreenSnap\edits` (`~/.local/share/ScreenSnap/ScreenSnap/edits` on
+`%LOCALAPPDATA%\ClipShot\ClipShot\edits` (`~/.local/share/ClipShot/ClipShot/edits` on
 Linux). They are matched to the PNG by its contents, so renaming or moving the file keeps it
 editable. If another program changes the PNG, it opens as a flat image.
 
@@ -127,26 +133,26 @@ bash install-linux.sh
 ```
 
 It needs **no admin rights**. It uses the newest Python 3.9 or later it finds (Rocky 9's own
-`python3` 3.9 is fine), installs ScreenSnap's packages into `.venv-linux` (about 140 MB, so the
-computer needs internet once), and adds **ScreenSnap** to the application menu. It also lists any
+`python3` 3.9 is fine), installs ClipShot's packages into `.venv-linux` (about 140 MB, so the
+computer needs internet once), and adds **ClipShot** to the application menu. It also lists any
 system packages that are missing, with the `dnf` commands for someone with admin rights; it never
-runs `sudo` itself, and ScreenSnap works without them:
+runs `sudo` itself, and ClipShot works without them:
 
-- **Qt libraries**, e.g. `xcb-util-cursor`, which ScreenSnap's Qt 6 needs on X11 and a Plasma 5
+- **Qt libraries**, e.g. `xcb-util-cursor`, which ClipShot's Qt 6 needs on X11 and a Plasma 5
   desktop may lack. Without admin rights, the setup copies a missing library out of its package
   (`dnf download`, from the repositories the computer already uses, e.g. EPEL) into
   `.venv-linux/lib-extra`, and `run.sh` uses it from there; nothing is installed.
-- **ffmpeg** for recording and exporting videos. Without admin rights, let ScreenSnap download
+- **ffmpeg** for recording and exporting videos. Without admin rights, let ClipShot download
   it (see [Run](#run)). With them, install RPM Fusion's `ffmpeg` (EPEL's `ffmpeg-free` lacks the
-  H.264 encoder ScreenSnap uses).
+  H.264 encoder ClipShot uses).
 - **xdotool** (optional) so scrolling capture can scroll by itself. Without it you scroll yourself.
 
-Run it again after moving the folder or updating ScreenSnap.
+Run it again after moving the folder or updating ClipShot.
 
 - **Keyboard shortcuts:** Linux has no global hotkey API, so the menu entry has actions instead:
   Capture, Capture previous area, Scrolling capture and Record video. In KDE, open **System
   Settings › Keyboard › Shortcuts › Add New › Application** (Plasma 5: **System Settings ›
-  Shortcuts › Shortcuts › Add Application…**), pick ScreenSnap and give the actions keys. `Print` belongs to Spectacle by default, so free it there first. A running ScreenSnap
+  Shortcuts › Shortcuts › Add Application…**), pick ClipShot and give the actions keys. `Print` belongs to Spectacle by default, so free it there first. A running ClipShot
   picks the action up; pressing the video shortcut again stops a recording. The actions are also
   in the menu entry's right-click menu, and `run.sh --capture | --previous | --scroll | --video`
   works from any launcher.
@@ -158,3 +164,21 @@ Run it again after moving the folder or updating ScreenSnap.
   Recording and scrolling capture need X11 and say so.
 - **Pen tablets:** pressure works through Qt's normal tablet support; the Wintab setting is
   Windows-only.
+
+## License
+
+Copyright © 2026 Tob1WanKen0bi
+
+ClipShot is free software: you can redistribute it and/or modify it under the terms of the GNU
+General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. It is distributed in the hope that it will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
+The `.exe` that `build.bat` makes also contains Qt and Qt for Python (LGPL-3.0), the FFmpeg
+libraries inside Qt Multimedia (LGPL-2.1 or later), Python and NumPy.
+[licenses/THIRD-PARTY-NOTICES.md](licenses/THIRD-PARTY-NOTICES.md) lists them with their licences
+and sources; `build.bat` puts all the licence texts next to the `.exe`, so share them with it.
+
+Snagit is a trademark of TechSmith Corporation; Windows and Snipping Tool are trademarks of
+Microsoft Corporation. ClipShot is not affiliated with either company.

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Sets ScreenSnap up on Linux. Made for Rocky Linux 9 with KDE Plasma; works on most distros.
+# Sets ClipShot up on Linux. Made for Rocky Linux 9 with KDE Plasma; works on most distros.
 # Needs no admin rights: everything goes into this folder and your home folder.
-#   - a Python virtualenv (.venv-linux) with ScreenSnap's packages
-#   - "ScreenSnap" in the application menu, with Capture / Capture previous area /
+#   - a Python virtualenv (.venv-linux) with ClipShot's packages
+#   - "ClipShot" in the application menu, with Capture / Capture previous area /
 #     Scrolling capture / Record video actions you can give keyboard shortcuts in KDE
 #   - a check for the system packages it needs (it tells you the dnf commands for someone
 #     with admin rights; it never runs sudo itself)
-# Run it again any time, e.g. after moving the folder or updating ScreenSnap.
+# Run it again any time, e.g. after moving the folder or updating ClipShot.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 DIR="$PWD"
@@ -28,7 +28,7 @@ for c in python3.13 python3.12 python3.11 python3.10 python3; do
     fi
 done
 if [ -z "$PY" ]; then
-    say "ScreenSnap needs Python 3.9 or newer, and this computer has none. Someone with admin"
+    say "ClipShot needs Python 3.9 or newer, and this computer has none. Someone with admin"
     say "rights can install it with:"
     say "    sudo dnf install python3"
     say "then run ./install-linux.sh again."
@@ -36,7 +36,7 @@ if [ -z "$PY" ]; then
 fi
 say "Using $("$PY" --version) ($PY)"
 
-# --- libraries Qt's X11/Wayland platform plugins load. ScreenSnap's Qt 6 needs
+# --- libraries Qt's X11/Wayland platform plugins load. ClipShot's Qt 6 needs
 #     libxcb-cursor on X11, which a Plasma 5 desktop (Qt 5) may not have.
 have_lib() { /sbin/ldconfig -p 2>/dev/null | grep -q "$1"; }
 for pair in "libxcb-cursor.so.0 xcb-util-cursor" "libxkbcommon-x11.so.0 libxkbcommon-x11" \
@@ -85,7 +85,7 @@ for pair in "${missing[@]}"; do
     if [ -e "$LIBS/$1" ]; then
         continue
     fi
-    say "$1 is missing; getting a private copy for ScreenSnap (package $2) ..."
+    say "$1 is missing; getting a private copy for ClipShot (package $2) ..."
     if private_lib "$1" "$2"; then
         say "    done ($LIBS)"
     else
@@ -93,7 +93,7 @@ for pair in "${missing[@]}"; do
         need+=("$2")
     fi
 done
-say "Installing ScreenSnap's packages (about 140 MB the first time) ..."
+say "Installing ClipShot's packages (about 140 MB the first time) ..."
 "$VENV/bin/python" -m pip install --disable-pip-version-check -q --upgrade pip
 "$VENV/bin/python" -m pip install --disable-pip-version-check -r requirements.txt
 
@@ -102,17 +102,17 @@ QT_QPA_PLATFORM=offscreen "$VENV/bin/python" tools/make_icon.py >/dev/null
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 mkdir -p "$apps"
 q() { printf '"%s"' "$DIR/run.sh"; }     # quoted, so a folder with spaces works
-cat > "$apps/screensnap.desktop" <<EOF
+cat > "$apps/clipshot.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=ScreenSnap
+Name=ClipShot
 GenericName=Screenshot and screen recording
 Comment=Capture, annotate and record your screen
 Exec=$(q) %f
-Icon=$DIR/assets/screensnap.png
+Icon=$DIR/assets/clipshot.png
 Terminal=false
 Categories=Graphics;Utility;
-StartupWMClass=ScreenSnap
+StartupWMClass=ClipShot
 Actions=capture;previous;scroll;video;
 
 [Desktop Action capture]
@@ -132,10 +132,20 @@ Name=Record video (press again to stop)
 Exec=$(q) --video
 EOF
 chmod +x "$DIR/run.sh"
+renamed=0
+if [ -f "$apps/screensnap.desktop" ]; then     # the menu entry from before the rename
+    rm -f "$apps/screensnap.desktop"
+    renamed=1
+fi
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$apps" || true
 command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 >/dev/null 2>&1 || true
 command -v kbuildsycoca5 >/dev/null 2>&1 && kbuildsycoca5 >/dev/null 2>&1 || true
-say "Added ScreenSnap to the application menu ($apps/screensnap.desktop)."
+say "Added ClipShot to the application menu ($apps/clipshot.desktop)."
+if [ "$renamed" = 1 ]; then
+    say "ClipShot was called ScreenSnap before: its menu entry is gone, and ClipShot takes over"
+    say "its settings and captures on the first start. Keyboard shortcuts you gave ScreenSnap"
+    say "in KDE need setting again for ClipShot (see the end of this message)."
+fi
 
 # --- what is still missing
 say ""
@@ -149,7 +159,7 @@ fi
 if ! command -v ffmpeg >/dev/null 2>&1; then
     case "$(uname -m)" in
         x86_64|aarch64)
-            say "Recording and exporting videos need ffmpeg. ScreenSnap offers to download it"
+            say "Recording and exporting videos need ffmpeg. ClipShot offers to download it"
             say "(about 150 MB, into your home folder, no admin rights needed) the first time you"
             say "record or export a video. Or someone with admin rights installs it for everyone:" ;;
         *)
@@ -161,7 +171,7 @@ if ! command -v ffmpeg >/dev/null 2>&1; then
     say "    sudo dnf install epel-release"
     say "    sudo dnf install https://mirrors.rpmfusion.org/free/el/rpmfusion-free-release-9.noarch.rpm"
     say "    sudo dnf install ffmpeg"
-    say "  (RPM Fusion's ffmpeg; EPEL's ffmpeg-free lacks the H.264 encoder ScreenSnap uses)"
+    say "  (RPM Fusion's ffmpeg; EPEL's ffmpeg-free lacks the H.264 encoder ClipShot uses)"
     say ""
 fi
 if ! command -v xdotool >/dev/null 2>&1; then
@@ -175,15 +185,15 @@ if [ "${XDG_SESSION_TYPE:-}" = "wayland" ]; then
 fi
 if [ "$admin" = 1 ]; then
     say ""
-    say "The sudo commands above need admin rights. Without them ScreenSnap still works; only"
+    say "The sudo commands above need admin rights. Without them ClipShot still works; only"
     say "the parts named there are missing."
 fi
 say ""
-say "Start ScreenSnap from the application menu, or with: $DIR/run.sh"
+say "Start ClipShot from the application menu, or with: $DIR/run.sh"
 if [ "${KDE_SESSION_VERSION:-}" = 5 ]; then
     say "Keyboard shortcuts: System Settings > Shortcuts > Shortcuts > Add Application... >"
 else
     say "Keyboard shortcuts: System Settings > Keyboard > Shortcuts > Add New > Application >"
 fi
-say "ScreenSnap, then give Capture, Capture previous area, Scrolling capture and Record video"
+say "ClipShot, then give Capture, Capture previous area, Scrolling capture and Record video"
 say "the keys you like (Print is Spectacle's by default; take it away there first)."

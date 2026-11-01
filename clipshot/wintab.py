@@ -2,7 +2,7 @@
 
 Qt 6 reads pens only through Windows Ink. With Windows Ink off, a Wacom driver moves the
 mouse pointer itself and reports pressure only through Wintab (wintab32.dll, installed with
-the driver), the interface Photoshop and Krita use. ScreenSnap opens a Wintab context and
+the driver), the interface Photoshop and Krita use. ClipShot opens a Wintab context and
 pairs the newest pen sample's pressure with each mouse event while drawing.
 """
 from __future__ import annotations
@@ -142,7 +142,7 @@ class Reader:
             lc = LOGCONTEXTW()
             if not lib.WTInfoW(WTI_DEFSYSCTX, 0, ctypes.byref(lc)):
                 return None
-            lc.lcName = "ScreenSnap"
+            lc.lcName = "ClipShot"
             lc.lcOptions |= CXO_SYSTEM            # the driver keeps moving the pointer
             lc.lcPktData = PACKETDATA
             lc.lcPktMode = 0                      # absolute values

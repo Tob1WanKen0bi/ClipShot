@@ -56,7 +56,7 @@ class ScreenShot:
 
 def _external_grab() -> QImage | None:
     """Wayland fallback: Qt cannot read the screen there, so shell out to a tool."""
-    out = os.path.join(tempfile.gettempdir(), "screensnap_grab.png")
+    out = os.path.join(tempfile.gettempdir(), "clipshot_grab.png")
     for cmd in (["grim", out], ["gnome-screenshot", "-f", out],
                 ["spectacle", "-b", "-n", "-f", "-o", out]):
         if shutil.which(cmd[0]):
