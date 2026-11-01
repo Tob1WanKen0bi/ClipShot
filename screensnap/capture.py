@@ -10,13 +10,29 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QCursor, QFont, QGuiApplication, QImage, QPainter,
-                           QPainterPath, QPen, QPixmap, QScreen)
+                           QPainterPath, QPen, QPixmap, QRegion, QScreen)
 from PySide6.QtWidgets import QWidget
 
 from . import platform_win
 
 ACCENT = QColor("#ff7a1a")   # SnagIt-ish orange crosshair / frame
 DIM = QColor(0, 0, 0, 115)
+# The always-on-top bars of a recording and a scrolling capture. Windows: a tool window, no
+# taskbar button. KDE hides an app's tool ("utility") windows while another app is active,
+# so the bar with Stop would vanish when you click into the app you record; elsewhere they
+# are normal windows (with a taskbar entry).
+BAR_WINDOW = Qt.Tool if platform_win.IS_WIN else Qt.Window
+
+
+def shape_as_frame(widget: QWidget, border: int) -> None:
+    """Cut a frame window (drawn around a recording or scrolling-capture area) down to its
+    border ring. Outside Windows only: on X11 without desktop compositing a transparent
+    window shows black, and recording or scrolling capture would grab that black. A window
+    shape works with and without compositing. Windows keeps the transparent window."""
+    if not platform_win.IS_WIN:
+        r = widget.rect()
+        inner = r.adjusted(border, border, -border, -border)
+        widget.setMask(QRegion(r).subtracted(QRegion(inner)))
 
 
 @dataclass
@@ -226,6 +242,13 @@ class CaptureOverlay(QWidget):
         if prev not in self.candidates:
             self.cand_index = 0
 
+    def resizeEvent(self, e) -> None:
+        # The first hover was worked out at Qt's default window size. Redo it at the real
+        # size: X11 sends no mouse move when a window appears under a mouse that stays still.
+        self.cursor_pos = self.mapFromGlobal(QCursor.pos())
+        self._update_hover()
+        super().resizeEvent(e)
+
     def active_rect(self) -> QRect | None:
         if self.dragging and self.selection is not None:
             return self.selection
@@ -414,10 +437,12 @@ class CaptureSession(QObject):
             ov.setGeometry(geo)
             self.overlays.append(ov)
         for ov in self.overlays:
-            if is_wayland():
-                ov.showFullScreen()      # Wayland ignores window positions; full screen is placed
-            else:
+            if platform_win.IS_WIN:
                 ov.show()
+            else:
+                # Wayland ignores window positions; on X11 the desktop's panel stays above
+                # a normal window. A full-screen window is placed on its screen and on top.
+                ov.showFullScreen()
             ov.raise_()
         target = next((o for o in self.overlays
                        if o.shot.screen is QGuiApplication.screenAt(QCursor.pos())),

@@ -37,11 +37,12 @@ LINUX_BUILD = {"x86_64": "linux64", "amd64": "linux64", "aarch64": "linuxarm64",
 if media.IS_WIN:
     CHECKSUM_URL = WIN_URL + ".sha256"
     SOURCE, SIZE_HINT = "gyan.dev", "about 115 MB"
-    SELF_INSTALL = "winget install Gyan.FFmpeg"
+    SELF_INSTALL = "You can also install it yourself with:  winget install Gyan.FFmpeg"
 else:
     CHECKSUM_URL = LINUX_URL + "checksums.sha256"   # lists every build with its SHA-256
     SOURCE, SIZE_HINT = "GitHub", "about 150 MB"
-    SELF_INSTALL = "your package manager (on Rocky Linux 9: ffmpeg from RPM Fusion)"
+    SELF_INSTALL = ("Someone with admin rights can also install it with the package manager "
+                    "(on Rocky Linux 9: ffmpeg from RPM Fusion).")
 
 
 def can_download() -> bool:
@@ -89,7 +90,7 @@ def ask_install(parent, purpose: str) -> bool:
     box.setInformativeText(
         f"ffmpeg is free. ScreenSnap can download it for you now ({SIZE_HINT}, from {SOURCE}) "
         "and keep it in its own folder; nothing else on your computer changes, and no admin "
-        f"rights are needed.\n\nYou can also install it yourself with:  {SELF_INSTALL}")
+        f"rights are needed.\n\n{SELF_INSTALL}")
     install_btn = box.addButton("Download and install", QMessageBox.AcceptRole)
     box.addButton(QMessageBox.Cancel)
     box.setDefaultButton(install_btn)
@@ -103,8 +104,8 @@ def install(parent=None) -> str | None:
     dlg.exec()
     if dlg.error:
         QMessageBox.warning(parent, "ScreenSnap",
-                            f"ffmpeg could not be installed.\n\n{dlg.error}\n\nYou can try again, "
-                            f"or install it yourself with:\n    {SELF_INSTALL}")
+                            f"ffmpeg could not be installed.\n\n{dlg.error}\n\nYou can try "
+                            f"again. {SELF_INSTALL}")
     return dlg.result_path
 
 
@@ -154,7 +155,8 @@ class DownloadDialog(QDialog):
         _use_system_proxy()
         self.net = QNetworkAccessManager(self)
         # gyan.dev and GitHub answer with a redirect to the file. Set on the manager, not as a
-        # request attribute: PySide 6.9 (what Rocky 9's Python 3.9 gets) loses the attribute.
+        # request attribute: PySide 6.9 loses the attribute, and pip may pick an older PySide
+        # for an older Python.
         self.net.setRedirectPolicy(QNetworkRequest.NoLessSafeRedirectPolicy)
         QTimer.singleShot(0, self._start)
 

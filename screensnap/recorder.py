@@ -13,7 +13,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from . import media, platform_win
-from .capture import ScreenShot
+from .capture import BAR_WINDOW, ScreenShot, shape_as_frame
 
 READY, RECORDING, STOPPING = "ready", "recording", "stopping"
 
@@ -27,6 +27,7 @@ class _Frame(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setGeometry(rect.adjusted(-4, -4, 4, 4))
+        shape_as_frame(self, 4)
         self.recording = False
 
     def set_recording(self, on: bool) -> None:
@@ -44,7 +45,8 @@ class _Frame(QWidget):
 
 class _Bar(QWidget):
     def __init__(self, session: "RecordSession", mic_available: bool, mic_on: bool) -> None:
-        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | BAR_WINDOW)
+        self.setWindowTitle("ScreenSnap – recording")
         self.setStyleSheet(
             "QWidget{background:#202020;color:white;font:10pt 'Segoe UI';}"
             "QPushButton{background:#3a3a3a;border:none;padding:6px 14px;border-radius:4px;}"

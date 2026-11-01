@@ -1,11 +1,14 @@
 """Light, dark, or follow-the-system colour theme."""
 from __future__ import annotations
 
+import sys
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QGuiApplication, QPalette
 from PySide6.QtWidgets import QApplication
 
-THEMES = {"system": "Same as Windows", "light": "Light", "dark": "Dark"}
+THEMES = {"system": "Same as Windows" if sys.platform == "win32" else "Same as system",
+          "light": "Light", "dark": "Dark"}
 
 
 def is_dark() -> bool:

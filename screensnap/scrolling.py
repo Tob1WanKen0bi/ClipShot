@@ -16,7 +16,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QPushButton, QWidget)
 
 from . import platform_win
-from .capture import ScreenShot, grab_screen
+from .capture import BAR_WINDOW, ScreenShot, grab_screen, shape_as_frame
 
 MAX_HEIGHT = 40000
 
@@ -84,6 +84,7 @@ class _Frame(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setGeometry(rect.adjusted(-4, -4, 4, 4))
+        shape_as_frame(self, 4)
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
@@ -93,7 +94,8 @@ class _Frame(QWidget):
 
 class _Toolbar(QWidget):
     def __init__(self, ctrl: "ScrollCapture", auto: bool) -> None:
-        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | BAR_WINDOW)
+        self.setWindowTitle("ScreenSnap – scrolling capture")
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setStyleSheet("QWidget{background:#202020;color:white;font:10pt 'Segoe UI';}"
                            "QPushButton{background:#3a3a3a;border:none;padding:6px 14px;"
@@ -112,7 +114,11 @@ class _Toolbar(QWidget):
         cancel.clicked.connect(ctrl.cancel)
         for w in (self.status, self.auto, done, cancel):
             lay.addWidget(w)
-        self.status.setMinimumWidth(170)
+        # wide enough for the longest status in this desktop's font (Linux has no Segoe UI)
+        self.status.ensurePolished()
+        fm = self.status.fontMetrics()
+        self.status.setMinimumWidth(6 + max(fm.horizontalAdvance(t) for t in (
+            "Captured 88888 px  · scroll the content", "Hold on… (content changing)")))
 
 
 class ScrollCapture(QObject):

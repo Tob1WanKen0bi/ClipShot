@@ -313,10 +313,17 @@ class EmptyPage(QWidget):
         lay.addStretch(2)
 
     def update_text(self, s) -> None:
-        keys = [k for k in (s.hotkey_capture, s.hotkey_scroll, s.hotkey_video)]
-        self.hint.setText("Take a screenshot or record your screen. Hotkeys: "
-                          f"{keys[0] or '–'} capture · {keys[1] or '–'} scrolling · "
-                          f"{keys[2] or '–'} video")
+        keys = [s.hotkey_capture, s.hotkey_scroll, s.hotkey_video]
+        text = "Take a screenshot or record your screen."
+        if any(keys):
+            text += (f" Hotkeys: {keys[0] or '–'} capture · {keys[1] or '–'} scrolling · "
+                     f"{keys[2] or '–'} video")
+        elif media.IS_WIN:
+            text += " Set hotkeys in Settings."
+        else:
+            # Linux: KDE shortcuts run the menu actions; Settings explains how to add them
+            text += " Settings shows how to add keyboard shortcuts."
+        self.hint.setText(text)
 
 
 class EditorWindow(QMainWindow):
