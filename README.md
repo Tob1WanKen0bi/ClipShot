@@ -1,11 +1,10 @@
 # ClipShot
 
-A free screenshot and screen-recording tool in the spirit of Snagit, with an editor that works
-like the Windows Snipping Tool. Screenshots are saved as PNG and recordings as MP4, which you
-can export as MP4 or GIF. Built with Python and Qt (PySide6). It runs on Windows 11 (first
-priority) and on Linux (set up for Rocky Linux 9 with KDE Plasma; see
-[Linux](#linux-rocky-linux-9-with-kde-plasma)). ClipShot is free software under the GPL; see
-[License](#license).
+A free screenshot and screen-recording tool with a simple editor for marking up your captures.
+Screenshots are saved as PNG and recordings as MP4, which you can export as MP4 or GIF. Built with
+Python and Qt (PySide6). It runs on Windows 11 (first priority) and on Linux (set up for Rocky
+Linux 9 with KDE Plasma; see [Linux](#linux-rocky-linux-9-with-kde-plasma)). ClipShot is free
+software under the GPL; see [License](#license).
 
 ClipShot used to be called ScreenSnap. On its first start it takes over ScreenSnap's settings,
 editable annotations and downloaded ffmpeg, renames `Pictures\ScreenSnap` to `Pictures\ClipShot`
@@ -49,7 +48,7 @@ and Settings can point to a specific one.
 
 The same three buttons sit at the top of the editor. The editor hides itself while you capture.
 
-> **Windows 11 note:** Windows uses the Print key for its own Snipping Tool by default. To use it
+> **Windows 11 note:** Windows uses the Print key for its own screenshot tool by default. To use it
 > for ClipShot, turn off *Settings › Accessibility › Keyboard › Use the Print screen key to open
 > screen capture*. You can also choose different hotkeys in ClipShot's settings.
 
@@ -58,7 +57,7 @@ copied to the clipboard, and opened in the editor.
 
 ## Editor
 
-There is one editor window, as in Snagit:
+There is one editor window:
 
 - **Top bar:** capture, scrolling capture and record video; undo and redo; copy, save, save as
   and drag out; the captures folder, settings, **Always on top** (keeps the editor above other
@@ -80,7 +79,7 @@ you can move, restyle or delete.
 | Select | V | Move, resize (drag the handles), delete with `Del`, nudge with the arrow keys |
 | Ballpoint pen | B | Smoothed freehand ink. With a pen or tablet, pressure sets the line width, like Windows Ink. The pen's eraser end erases. The cursor is a circle the size of the brush. |
 | Highlighter | H | Translucent; always drawn under the ink |
-| Eraser | E | Removes whole strokes or shapes, like the Snipping Tool |
+| Eraser | E | Removes whole strokes or shapes |
 | Arrow / Line | A / L | `Shift` snaps to 45° |
 | Rectangle / Ellipse | R / O | `Shift` gives a square or circle |
 | Text | T | Click and type; double-click existing text to edit it |
@@ -91,7 +90,7 @@ you can move, restyle or delete.
 Other controls:
 
 - **Smoothing:** the pen's and highlighter's style popups have a **Smoothing** slider (Off to
-  10, gentle by default) that evens out shaky lines while you draw, like the Snipping Tool.
+  10, gentle by default) that evens out shaky lines while you draw.
 - **Brush size and colour:** `,` and `.` make the current tool thinner or thicker. Hold `Alt` and
   click to pick a colour from the capture. Each tool's style popup also has an **Outline** row
   that draws a second colour around strokes, shapes and text, so they stand out on any
@@ -197,5 +196,4 @@ libraries inside Qt Multimedia (LGPL-2.1 or later), Python and NumPy.
 [licenses/THIRD-PARTY-NOTICES.md](licenses/THIRD-PARTY-NOTICES.md) lists them with their licences
 and sources; `build.bat` puts all the licence texts next to the `.exe`, so share them with it.
 
-Snagit is a trademark of TechSmith Corporation; Windows and Snipping Tool are trademarks of
-Microsoft Corporation. ClipShot is not affiliated with either company.
+Windows is a trademark of Microsoft Corporation. ClipShot is not affiliated with Microsoft.
