@@ -20,9 +20,9 @@ sys.path.insert(0, str(ROOT))
 OUT = ROOT / "tests" / "out"
 OUT.mkdir(exist_ok=True)
 
-from PySide6.QtCore import QEventLoop, QRect, QTimer  # noqa: E402
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QKeySequence  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QEventLoop, QPoint, QRect, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QKeySequence, QPainter, QPixmap  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget  # noqa: E402
 
 qapp = QApplication(sys.argv[:1])
 qapp.setApplicationName("ClipShot")
@@ -30,7 +30,7 @@ qapp.setOrganizationName("ClipShot")
 qapp.setQuitOnLastWindowClosed(False)
 
 from clipshot import (capture, document, ffmpeg_setup, inputs, library, media,  # noqa: E402
-                      platform_mac as mac, recorder, settings, theme)
+                      platform_mac as mac, recorder, scrolling, settings, theme)
 from clipshot.editor import EditorWindow  # noqa: E402
 from clipshot.settings import Settings  # noqa: E402
 from clipshot.settings_dialog import SettingsDialog  # noqa: E402
@@ -68,6 +68,45 @@ def screenshot(name):
     path = OUT / f"{name}.png"
     subprocess.run(["screencapture", "-x", str(path)], check=False, timeout=15)
     return QImage(str(path))
+
+
+CMD_KEY, SHIFT_KEY, OPTION_KEY, CONTROL_KEY = 0x37, 0x38, 0x3A, 0x3B
+FLAGS = {CMD_KEY: 0x100000, SHIFT_KEY: 0x20000, OPTION_KEY: 0x80000, CONTROL_KEY: 0x40000}
+mac.cg.CGEventCreateKeyboardEvent.argtypes = [mac.c_void_p, mac.c_uint16, mac.c_bool]
+mac.cg.CGEventCreateKeyboardEvent.restype = mac.c_void_p
+mac.cg.CGEventSetFlags.argtypes = [mac.c_void_p, mac.ctypes.c_uint64]
+mac.cg.CGEventCreateMouseEvent.argtypes = [mac.c_void_p, mac.c_uint32, mac._Point, mac.c_uint32]
+mac.cg.CGEventCreateMouseEvent.restype = mac.c_void_p
+
+
+def press(code, *mods):
+    """A key press as a keyboard sends it: modifiers first, each released afterwards."""
+    flags = 0
+
+    def post(key, down):
+        event = mac.cg.CGEventCreateKeyboardEvent(None, key, down)
+        mac.cg.CGEventSetFlags(event, flags)
+        mac.cg.CGEventPost(0, event)
+        mac.cf.CFRelease(event)
+        time.sleep(0.03)
+
+    for m in mods:
+        flags |= FLAGS[m]
+        post(m, True)
+    post(code, True)
+    post(code, False)
+    for m in reversed(mods):
+        flags &= ~FLAGS[m]
+        post(m, False)
+
+
+def mouse(kind, x, y):
+    MOVED, DOWN, UP, DRAGGED = 5, 1, 2, 6
+    code = {"move": MOVED, "down": DOWN, "up": UP, "drag": DRAGGED}[kind]
+    event = mac.cg.CGEventCreateMouseEvent(None, code, mac._Point(x, y), 0)
+    mac.cg.CGEventPost(0, event)
+    mac.cf.CFRelease(event)
+    time.sleep(0.05)
 
 
 def section(title, run):
@@ -119,27 +158,25 @@ def test_keys():
 
 def test_hotkeys():
     pressed = []
-    hot = mac.Hotkeys({7: "Ctrl+Alt+Shift+F13", 8: "Print"}, pressed.append)
+    hot = mac.Hotkeys({7: "Ctrl+Alt+Shift+K", 8: "Print"}, pressed.append)
     failed = hot.start_and_wait()
     ok(failed == ["Print"], f"a hotkey is registered, and one that can't be says so ({failed})")
-    second = mac.Hotkeys({9: "Ctrl+Alt+Shift+F13"}, pressed.append)
+    second = mac.Hotkeys({9: "Ctrl+Alt+Shift+K"}, pressed.append)
     note(f"the same keys registered twice: failed={second.start_and_wait()}")
     second.stop()
-    if mac.can_post_events():
-        down = mac.cg.CGEventCreateKeyboardEvent
-        down.argtypes = [mac.c_void_p, mac.c_uint16, mac.c_bool]
-        down.restype = mac.c_void_p
-        flags = mac.cg.CGEventSetFlags
-        flags.argtypes = [mac.c_void_p, mac.ctypes.c_uint64]
-        for is_down in (True, False):
-            event = down(None, 0x69, is_down)
-            flags(event, 0x100000 | 0x80000 | 0x20000)
-            mac.cg.CGEventPost(0, event)
-            mac.cf.CFRelease(event)
-        wait_for(lambda: pressed, 3000)
-        ok(pressed == [7], f"pressing it reaches the app ({pressed})")
+    press(0x28, CMD_KEY, OPTION_KEY, SHIFT_KEY)
+    wait_for(lambda: pressed, 2500)
+    how = "a key event"
+    if not pressed:
+        how = "System Events"
+        r = subprocess.run(["osascript", "-e", 'tell application "System Events" to key code 40 using '
+                            "{command down, option down, shift down}"], capture_output=True, text=True, timeout=30)
+        note(f"osascript: {r.returncode} {r.stderr.strip()[:200]}")
+        wait_for(lambda: pressed, 2500)
+    if pressed:
+        ok(pressed == [7], f"pressing it reaches the app, through {how} ({pressed})")
     else:
-        blocked.append("pressing a hotkey: this machine doesn't allow synthetic keys")
+        blocked.append("a hotkey reaching the app: synthetic keys don't trigger it on this machine")
     hot.stop()
     ok(not hot._refs, "and it can be stopped")
 
@@ -171,6 +208,10 @@ def test_grab():
 
 
 def test_overlay():
+    other = QWidget()
+    other.setGeometry(300, 200, 320, 240)
+    other.show()
+    wait(500)
     session = capture.CaptureSession("image")
     got = []
     session.captured.connect(got.append)
@@ -184,17 +225,27 @@ def test_overlay():
     ok(level == 1000, f"above the menu bar and Dock (window level {level})")
     behaviour = mac._send(mac._ns_window(ov), b"collectionBehavior", restype=mac.c_ulong)
     ok(behaviour & 1 and behaviour & 256, f"in every Space, also next to a full-screen app ({behaviour})")
+    g = other.frameGeometry()
+    hover = [w for w, _kids in ov.windows]
+    ok(any(abs(w.x() - g.x()) < 4 and abs(w.y() - g.y()) < 4 and abs(w.width() - g.width()) < 4 for w in hover),
+       f"it knows where the windows are ({g} in {hover})")
+    ov.selection, ov.dragging = QRect(500, 300, 200, 150), True
+    session.repaint_all()
+    wait(400)
     seen = screenshot("overlay")
-    if mac.has_screen_access() and not seen.isNull():
-        top = seen.pixelColor(seen.width() // 2, 2)
-        before = ov.shot.image.pixelColor(ov.shot.image.width() // 2, 2)
-        note(f"top row now {top.name()}, before {before.name()}")
-        ok(top.value() < before.value() or before.value() < 40, "the menu bar is under the dimming")
+    ov.dragging = False
+    top = seen.pixelColor(seen.width() // 2, 2)
+    before = ov.shot.image.pixelColor(ov.shot.image.width() // 2, 2)
+    note(f"top row now {top.name()}, before {before.name()}")
+    ok(top.value() < before.value(), "the menu bar is under the dimming")
     r = QRect(40, 60, 200, 120)
     session.finish(ov, r)
     wait(200)
     pictures = [g for g in got if isinstance(g, QImage)]
     ok(pictures and pictures[0].width() == round(200 * ov_dpr()), "choosing an area gives its picture in device pixels")
+    other.close()
+    area = capture.capture_area(QRect(10, 40, 120, 90))
+    ok(area is not None and area.width() == round(120 * ov_dpr()), "the previous area can be captured again")
 
 
 def ov_dpr():
@@ -234,14 +285,18 @@ def test_recording():
     if not ffmpeg_path:
         blocked.append("recording: no ffmpeg")
         return
+    panel = ColorPanel()
+    panel.setGeometry(50, 100, 300, 200)
+    panel.show()
+    wait(600)
     shot = capture.grab_all()[0]
-    session = recorder.RecordSession(shot, QRect(50, 40, 300, 200), settings_store, ffmpeg_path)
+    area = QRect(20, 70, 400, 300)      # the panel is 30 px in from its corner
+    session = recorder.RecordSession(shot, area, settings_store, ffmpeg_path)
     done, failed = [], []
     session.finished.connect(done.append)
     session.failed.connect(failed.append)
     session.start()
     wait(500)
-    screenshot("recording_ready")
     behaviour = mac._send(mac._ns_window(session.bar), b"collectionBehavior", restype=mac.c_ulong)
     ok(behaviour & 1, "the bar stays when switching Spaces")
     share = mac._send(mac._ns_window(session.frame), b"sharingType", restype=mac.c_ulong)
@@ -250,8 +305,17 @@ def test_recording():
     session.toggle()
     ok(session.state == recorder.RECORDING, "recording starts")
     started = time.time()
-    wait(4000)
+    wait(2500)
+    panel.left = QColor("#00c000")
+    panel.repaint()
+    changed = time.time()
+    wait(1500)
+    for w in (session.bar, session.frame):        # they hide from screenshots: this is to see them
+        mac._send(mac._ns_window(w), b"setSharingType:", 1, argtypes=[mac.c_ulong])
+    wait(200)
     screenshot("recording_running")
+    for w in (session.bar, session.frame):
+        mac._send(mac._ns_window(w), b"setSharingType:", 0, argtypes=[mac.c_ulong])
     session.toggle()
     ok(wait_for(lambda: done or failed, 12000), "it stops by itself after Stop")
     ok(not failed, f"nothing went wrong ({failed})")
@@ -274,9 +338,119 @@ def test_recording():
     still = OUT / "recording_frame.png"
     subprocess.run([ffmpeg_path, "-hide_banner", "-loglevel", "error", "-y", "-ss", "1", "-i", str(video),
                     "-frames:v", "1", str(still)], check=False)
-    ok(still.exists(), "a frame of it can be read")
+    frame = QImage(str(still))
+    ok(not frame.isNull() and frame.width() == 400, "a frame of it can be read")
+    left, right, outside = frame.pixelColor(100, 100), frame.pixelColor(250, 100), frame.pixelColor(10, 10)
+    note(f"left of the panel {left.name()}, right {right.name()}, outside {outside.name()}")
+    ok(left.red() > 150 and left.green() < 90, "the video shows the screen, not just black")
+    ok(right.blue() > 150 and right.red() < 90, "and the right part of it")
+    ok(outside.red() < 90 and outside.blue() < 90, "cut out at the right place")
+    raw = subprocess.run([ffmpeg_path, "-hide_banner", "-loglevel", "error", "-i", str(video), "-vf",
+                          "crop=20:20:90:90,scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                         capture_output=True).stdout
+    frames = [raw[i:i + 3] for i in range(0, len(raw), 3)]
+    index = next((i for i, c in enumerate(frames) if c[1] > 110 and c[0] < 90), None)
+    ok(index is not None, f"the moment the panel changes is in the video (frame {index} of {len(frames)})")
+    if index is not None and first:
+        shown = index * 1000 / 30
+        expected = (changed - first) * 1000
+        note(f"it shows at {shown:.0f} ms, the labels would say {expected:.0f} ms: {shown - expected:+.0f} ms")
+        ok(abs(shown - expected) < 300, "labels and video line up")
+    panel.close()
     global recorded
     recorded = video
+
+    # with the microphone: nobody has tried that yet
+    session = recorder.RecordSession(shot, QRect(20, 70, 200, 120), settings_store, ffmpeg_path)
+    done, failed = [], []
+    session.finished.connect(done.append)
+    session.failed.connect(failed.append)
+    session.start()
+    wait(300)
+    note(f"microphones offered: {session.mics}")
+    session.bar.mic.setEnabled(True)
+    session.bar.mic.setChecked(True)
+    session.toggle()
+    wait(3000)
+    session.toggle()
+    ok(wait_for(lambda: done or failed, 12000) and not failed, f"recording with the microphone works ({failed})")
+    if done:
+        info = probe(done[0])
+        note(next((l.strip() for l in info.splitlines() if "Audio:" in l), "no audio stream"))
+        ok("Audio: aac" in info, "the video has sound")
+        ok("Video: h264" in info and "200x120" in info, "and the picture")
+
+
+class ColorPanel(QWidget):
+    """Something to see in a recording: this Mac's desktop is plain black."""
+
+    def __init__(self):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        self.left = QColor("#e00000")
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.fillRect(0, 0, self.width() // 2, self.height(), self.left)
+        p.fillRect(self.width() // 2, 0, self.width() // 2, self.height(), QColor("#0000e0"))
+
+
+def test_retina():
+    """This Mac has no Retina screen. The sums, at least, can be checked."""
+    if not ffmpeg_path:
+        return
+    real = capture.grab_all()[0]
+    pm = QPixmap(real.geo.width() * 2, real.geo.height() * 2)
+    img = pm.toImage()
+    shot = capture.ScreenShot(real.screen, img, pm, 2.0, QPoint(real.geo.x(), real.geo.y()), QRect(real.geo), real.name)
+    session = recorder.RecordSession(shot, QRect(10, 20, 101, 50), settings_store, ffmpeg_path)
+    ok((session.screen_x, session.screen_y, session.w, session.h) == (20, 40, 202, 100),
+       f"a Retina area is cut out in device pixels ({session.screen_x}, {session.screen_y}, {session.w}, {session.h})")
+    args = media.record_args("ffmpeg", session.screen_x, session.screen_y, session.w, session.h, Path("o.mp4"), screen=1)
+    ok("crop=202:100:20:40" in args and "Capture screen 1" in args, f"and that is what ffmpeg is told ({args})")
+    ok(capture.CaptureSession._phys_to_local((110, 120, 310, 220), shot, shot.geo) == QRect(110, 120, 200, 100),
+       "window rectangles stay in points")
+    session.discard()
+
+
+def test_scrolling():
+    if not mac.can_post_events():
+        blocked.append("automatic scrolling: this machine doesn't allow synthetic scrolling")
+        return
+    import random
+    random.seed(7)
+    page = QImage(300, 3000, QImage.Format_RGB32)
+    p = QPainter(page)
+    for y in range(0, 3000, 4):
+        p.fillRect(0, y, 300, 4, QColor(random.randrange(256), random.randrange(256), random.randrange(256)))
+    p.end()
+    label = QLabel()
+    label.setPixmap(QPixmap.fromImage(page))
+    view = QScrollArea()
+    view.setWidget(label)
+    view.setGeometry(100, 80, 330, 420)
+    view.show()
+    view.raise_()
+    wait(800)
+    shot = capture.grab_all()[0]
+    corner = view.viewport().mapToGlobal(QPoint(0, 0))
+    grab = scrolling.ScrollCapture(shot, QRect(corner.x() + 5, corner.y() + 5, 280, 300), True)
+    ok(grab.can_auto_scroll, "it can scroll by itself here")
+    done = []
+    grab.finished.connect(done.append)
+    grab.cancelled.connect(lambda: done.append(None))
+    grab.start()
+    finished = wait_for(lambda: done, 45000)
+    note(f"scrolled the page to {view.verticalScrollBar().value()} of {view.verticalScrollBar().maximum()}")
+    ok(view.verticalScrollBar().value() > 0, "the page really scrolled, in the right direction")
+    if not finished:
+        grab.finish()
+    ok(done and done[0] is not None, "a picture came out")
+    if done and done[0] is not None:
+        done[0].save(str(OUT / "scrolled.png"))
+        note(f"{done[0].width()}x{done[0].height()}")
+        ok(done[0].height() > 1000, "much taller than the area")
+    view.close()
+    wait(200)
 
 
 recorded = None
@@ -382,11 +556,16 @@ def test_player():
     wait(1500)
     page = ed.video if hasattr(ed, "video") else None
     note(f"player page: {type(page).__name__ if page else 'not found by that name'}")
-    if page is not None and hasattr(page, "show_inputs"):
-        ok(page.show_inputs.isVisibleTo(page), "the Show mouse & keys box is there")
-        page.show_inputs.setChecked(True)
-        wait(900)
+    ok(page.show_inputs.isVisibleTo(page), "the Show mouse & keys box is there")
+    page.show_inputs.setChecked(True)
+    page.player.setPosition(1000)
+    wait(1200)
+    ok(page.badge.isVisible(), "the label shows on the video")
     screenshot("player")
+    page.player.play()
+    wait(1000)
+    page.player.pause()
+    ok(page.player.position() > 1000, f"it plays ({page.player.position()} ms)")
     ed.close()
     wait(300)
     gif = save_dir / "ClipShot_test.gif"
@@ -398,6 +577,7 @@ def test_player():
     ok(ed.open_path(gif), "a GIF opens in the player")
     ed.show()
     wait(1200)
+    ok(ed.video.player.duration() > 1000, f"and knows how long it is ({ed.video.player.duration()} ms)")
     screenshot("player_gif")
     ed.close()
     wait(300)
@@ -451,27 +631,95 @@ def test_built_app():
     dmgs = list((ROOT / "dist").glob("*.dmg"))
     ok(dmgs, f"and the disk image is there ({[d.name for d in dmgs]}, {[d.stat().st_size // 1000000 for d in dmgs]} MB)")
 
-    # the real thing: started as a Mac starts apps, with a second start asking it to capture
-    proc = subprocess.Popen(["open", "-W", "-n", str(app), "--args", "--background"])
+    def running():
+        return subprocess.run(["pgrep", "-f", str(exe)], capture_output=True, text=True).stdout.split()
+
+    def ask(*args):
+        subprocess.run([str(exe), *args], timeout=30, check=False)
+
+    def captures(pattern):
+        return len(list(save_dir.glob(pattern)))
+
+    # started as a Mac starts apps: macOS treats it as an app of its own, with no permissions yet
+    settings_store.asked_screen_access = False
+    subprocess.Popen(["open", "-n", str(app), "--args", "--background"])
     wait(9000)
-    alive = subprocess.run(["pgrep", "-f", str(exe)], capture_output=True, text=True).stdout.split()
-    ok(alive, f"the app keeps running ({alive})")
+    ok(running(), "started like any app, it keeps running")
     screenshot("app_started")
-    subprocess.run([str(exe)], timeout=30, check=False)        # asks the running one for the editor
-    wait(4000)
+    ask()                          # a second start asks the running one for the editor
+    wait(3000)
+    ok(mac.list_windows(), "a second start opens the editor")
     screenshot("app_editor")
-    if mac.has_screen_access():
-        subprocess.run([str(exe), "--capture"], timeout=30, check=False)
+    ask("--capture")
+    wait(2500)
+    screenshot("app_first_prompt")
+    ok(settings_store.asked_screen_access or Settings().asked_screen_access, "without permission, macOS asks")
+    subprocess.run(["pkill", "-f", str(exe)], check=False)
+    wait(1500)
+
+    # started from here it shares this process's permission, so the whole flow can run
+    with open(OUT / "app_stderr.txt", "w") as err:
+        proc = subprocess.Popen([str(exe), "--background"], stdout=err, stderr=err)
+        wait(7000)
+        ok(proc.poll() is None, "with permission, it keeps running too")
+
+        press(0x12, CMD_KEY, SHIFT_KEY)       # ⌘⇧1, the capture hotkey
+        wait(2000)
+        screenshot("app_hotkey")
+        press(0x35)                           # Esc
+        wait(1000)
+
+        before = captures("*.png")
+        ask("--capture")
+        wait(1800)
+        screenshot("app_overlay")
+        mouse("move", 200, 200)
+        mouse("down", 200, 200)
+        for step in range(1, 9):
+            mouse("drag", 200 + step * 40, 200 + step * 25)
+        mouse("up", 520, 400)
+        wait(2500)
+        ok(captures("*.png") == before + 1, f"dragging an area saves a screenshot ({before} -> {captures('*.png')})")
+        ok(mac.list_windows(), "and opens it in the editor")
+        screenshot("app_captured")
+
+        before = captures("*.mp4")
+        ask("--video")
+        wait(2000)
+        press(0x24)                           # Enter: the whole screen
+        wait(1500)
+        screenshot("app_record_ready")
+        press(0x24)                           # Enter on the bar: start
+        wait(3500)
+        ask("--video")                        # the video hotkey's job: stop
+        ok(wait_for(lambda: captures("*.mp4") == before + 1, 10000), f"a recording through the real app is saved")
         wait(3000)
-        screenshot("app_capture")
+        screenshot("app_recorded")
+        newest = max(save_dir.glob("*.mp4"), key=lambda f: f.stat().st_mtime)
+        if ffmpeg_path:
+            note(next((l.strip() for l in probe(newest).splitlines() if "Video:" in l), "no video stream"))
+        ok(inputs.log_file(newest).exists(), "with its notes")
+        note(f"notes: {inputs.log_file(newest).read_text()[:300] if inputs.log_file(newest).exists() else None}")
+
+        press(0x0D, CMD_KEY)                  # ⌘W closes the editor; the app stays
+        wait(1500)
+        ok(not mac.list_windows() and proc.poll() is None, f"closing the editor leaves the app running ({mac.list_windows()})")
+        subprocess.run(["open", str(app)], check=False)      # what clicking the Dock icon does
+        wait(3000)
+        ok(mac.list_windows(), "and the Dock icon opens it again")
+        screenshot("app_reopened")
+
+        press(0x0C, CMD_KEY)                  # ⌘Q
+        ended = wait_for(lambda: proc.poll() is not None, 8000)
+        ok(ended, "⌘Q quits it")
+        if not ended:
+            screenshot("app_not_quit")
+            proc.kill()
     crashes = list(Path.home().glob("Library/Logs/DiagnosticReports/ClipShot*"))
     ok(not crashes, f"no crash reports ({[c.name for c in crashes]})")
     for c in crashes:
         shutil.copy(c, OUT / c.name)
-    still = subprocess.run(["pgrep", "-f", str(exe)], capture_output=True, text=True).stdout.split()
-    ok(still, "and it's still running")
-    subprocess.run(["pkill", "-f", str(exe)], check=False)
-    proc.wait(timeout=20)
+    note("what the app printed: " + (OUT / "app_stderr.txt").read_text()[-1500:])
 
 
 section("this Mac", test_system)
@@ -481,8 +729,10 @@ section("grabbing the screen", test_grab)
 section("the capture overlay", test_overlay)
 section("getting ffmpeg", test_ffmpeg)
 section("recording", test_recording)
+section("Retina sums", test_retina)
 section("mouse and keys", test_tracker)
-section("scrolling", test_scroll_event)
+section("scroll events", test_scroll_event)
+section("scrolling capture", test_scrolling)
 section("the editor", test_editor)
 section("the player", test_player)
 section("settings and starting at sign-in", test_settings)

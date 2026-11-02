@@ -293,6 +293,14 @@ class Settings:
             n += 1
         return path
 
+    @property
+    def asked_screen_access(self) -> bool:
+        return self._get("asked_screen_access", False, bool)
+
+    @asked_screen_access.setter
+    def asked_screen_access(self, value: bool) -> None:
+        self._set("asked_screen_access", value)
+
     # --- start with OS ---------------------------------------------------
     @property
     def start_with_os(self) -> bool:

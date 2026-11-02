@@ -28,6 +28,7 @@ class SettingsDialog(QDialog):
         self.setWindowTitle("ClipShot settings")
         self.setMinimumWidth(560)
         form = QFormLayout(self)
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
 
         self.theme = QComboBox()
         for key, label in theme.THEMES.items():

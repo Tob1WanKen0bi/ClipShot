@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+import shiboken6
 from PySide6.QtCore import (QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer,
                             QUrl, Signal)
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QDrag, QFont,
@@ -741,6 +742,8 @@ class EditorWindow(QMainWindow):
 
     def _refresh_theme(self) -> None:
         """Icons are drawn in the palette's text colour, so redraw them for the new theme."""
+        if not shiboken6.isValid(self):
+            return                  # closed since this was scheduled
         self._theme_pending = False
         for obj, name in self._icon_targets:
             obj.setIcon(icons.icon(name))

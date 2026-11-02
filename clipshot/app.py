@@ -305,7 +305,11 @@ class ClipShot(QObject):
         QTimer.singleShot(250 if self._editor_hidden else 30, lambda: self._begin(mode))
 
     def _ask_for_screen_access(self) -> None:
-        platform_mac.request_screen_access()
+        if not self.settings.asked_screen_access:
+            # the first time, macOS asks by itself and has a button to the right place
+            self.settings.asked_screen_access = True
+            platform_mac.request_screen_access()
+            return
         box = QMessageBox(self._visible_editor())
         box.setWindowTitle("ClipShot")
         box.setIcon(QMessageBox.Information)
@@ -317,6 +321,7 @@ class ClipShot(QObject):
         box.setDefaultButton(open_settings)
         box.exec()
         if box.clickedButton() is open_settings:
+            platform_mac.request_screen_access()      # a new build isn't on the list yet
             platform_mac.open_privacy_settings("ScreenCapture")
 
     def _can_record(self) -> bool:

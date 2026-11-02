@@ -107,8 +107,8 @@ if IS_MAC:
     cg.CGEventCreate.restype = c_void_p
     cg.CGEventGetLocation.argtypes = [c_void_p]
     cg.CGEventGetLocation.restype = _Point
-    # variadic: the wheel amounts go after these three, as ctypes values
-    cg.CGEventCreateScrollWheelEvent.argtypes = [c_void_p, c_uint32, c_uint32]
+    # variadic after the first wheel, which is all this uses
+    cg.CGEventCreateScrollWheelEvent.argtypes = [c_void_p, c_uint32, c_uint32, c_int32]
     cg.CGEventCreateScrollWheelEvent.restype = c_void_p
     cg.CGEventPost.argtypes = [c_uint32, c_void_p]
     cg.CGWarpMouseCursorPosition.argtypes = [_Point]
@@ -301,7 +301,7 @@ def scroll_wheel_at(x: int, y: int, notches: int) -> None:
     if IS_MAC:
         cg.CGWarpMouseCursorPosition(_Point(x, y))
         event = cg.CGEventCreateScrollWheelEvent(None, LINE_UNITS, ONE_WHEEL,
-                                                 c_int32(notches * LINES_PER_NOTCH))
+                                                 notches * LINES_PER_NOTCH)
         if event:
             cg.CGEventPost(HID_TAP, event)
             cf.CFRelease(event)
