@@ -680,6 +680,12 @@ def test_built_app():
     plist = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
     ok(plist.get("NSMicrophoneUsageDescription"), "it says why it wants the microphone")
     ok(plist.get("CFBundleIdentifier") == "io.github.tob1wanken0bi.clipshot", plist.get("CFBundleIdentifier"))
+    qt = next(iter((app / "Contents" / "Frameworks").rglob("QtCore.framework/Versions/A/QtCore")), None)
+    built = subprocess.run(["vtool", "-show-build", str(qt)], capture_output=True, text=True).stdout if qt else ""
+    needs = re.search(r"minos (\d+)\.(\d+)", built)
+    promised = tuple(int(n) for n in plist.get("LSMinimumSystemVersion", "0.0").split(".")[:2])
+    ok(needs and promised >= (int(needs[1]), int(needs[2])),
+       f"it asks for a macOS its Qt can run on ({plist.get('LSMinimumSystemVersion')}; Qt needs {needs and needs[0]})")
     signed = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], capture_output=True, text=True)
     ok(signed.returncode == 0, f"its signature holds {signed.stderr[-300:]}")
     ok((app / "Contents" / "Resources" / "clipshot.icns").exists(), "it has its icon")
