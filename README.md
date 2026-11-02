@@ -213,7 +213,7 @@ Run it again after moving the folder or updating ClipShot.
   works from any launcher.
 - **X11 session ("Plasma (X11)" on the login screen, package `plasma-workspace-x11`):** everything
   works, including recording (`ffmpeg` with x11grab; sound via PulseAudio). Window detection
-  (click to capture a window) is Windows-only; drag a region instead.
+  (click to capture a window) isn't available on Linux; drag a region instead.
 - **Wayland session** (Plasma's default): screenshots go through Spectacle (or `grim` /
   `gnome-screenshot` elsewhere), since Wayland doesn't let apps read the screen directly.
   Recording and scrolling capture need X11 and say so.

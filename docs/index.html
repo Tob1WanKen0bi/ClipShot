@@ -413,27 +413,6 @@
         </ol>
       </article>
 
-      <article class="platform" id="mac">
-        <div class="platform-head">
-          <span class="os-mark"><svg class="icon"><use href="#i-laptop"/></svg></span>
-          <div><h3>macOS</h3><p>macOS 12 or newer. The disk image is made for Apple Silicon.</p></div>
-        </div>
-        <ol class="steps">
-          <li><strong>Install it</strong>
-            <p>Open <code>ClipShot-macOS-arm64.dmg</code> and drag ClipShot to Applications. To build it
-              yourself on a Mac, run <code>bash build-mac.sh</code>.</p></li>
-          <li><strong>Open it the first time</strong>
-            <p>ClipShot isn't signed with an Apple developer ID, so macOS refuses it once. Open
-              <em>System Settings › Privacy &amp; Security</em> and choose <em>Open Anyway</em>.</p></li>
-          <li><strong>Let it see the screen</strong>
-            <p>Your first capture makes macOS ask. Turn ClipShot on under <em>Privacy &amp; Security ›
-              Screen &amp; System Audio Recording</em>, then quit and reopen it.</p></li>
-          <li><strong>Find it in the menu bar</strong>
-            <p>Press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>1</kbd> to capture, or click the icon for its menu.
-              Clicking ClipShot in the Dock opens the editor.</p></li>
-        </ol>
-      </article>
-
       <article class="platform" id="linux">
         <div class="platform-head">
           <span class="os-mark"><svg class="icon"><use href="#i-terminal"/></svg></span>
@@ -460,7 +439,28 @@
           <li><strong>Choose “Plasma (X11)” when you log in</strong>
             <p>Everything works there, including recording with sound. In a Wayland session,
               screenshots work, but recording and scrolling capture don't. Selecting a window by
-              clicking is Windows-only; drag around it instead.</p></li>
+              clicking isn't available on Linux; drag around it instead.</p></li>
+        </ol>
+      </article>
+
+      <article class="platform" id="mac">
+        <div class="platform-head">
+          <span class="os-mark"><svg class="icon"><use href="#i-laptop"/></svg></span>
+          <div><h3>macOS</h3><p>macOS 12 or newer. The disk image is made for Apple Silicon.</p></div>
+        </div>
+        <ol class="steps">
+          <li><strong>Install it</strong>
+            <p>Open <code>ClipShot-macOS-arm64.dmg</code> and drag ClipShot to Applications. To build it
+              yourself on a Mac, run <code>bash build-mac.sh</code>.</p></li>
+          <li><strong>Open it the first time</strong>
+            <p>ClipShot isn't signed with an Apple developer ID, so macOS refuses it once. Open
+              <em>System Settings › Privacy &amp; Security</em> and choose <em>Open Anyway</em>.</p></li>
+          <li><strong>Let it see the screen</strong>
+            <p>Your first capture makes macOS ask. Turn ClipShot on under <em>Privacy &amp; Security ›
+              Screen &amp; System Audio Recording</em>, then quit and reopen it.</p></li>
+          <li><strong>Find it in the menu bar</strong>
+            <p>Press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>1</kbd> to capture, or click the icon for its menu.
+              Clicking ClipShot in the Dock opens the editor.</p></li>
         </ol>
       </article>
     </div>
