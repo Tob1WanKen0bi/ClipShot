@@ -170,7 +170,6 @@ class Tracker(threading.Thread):
         super().__init__(daemon=True, name="inputs")
         self.area = area        # x, y, width, height in physical desktop pixels
         self.events: list[tuple[float, list[str]]] = []
-        self.pressed: set[str] = set()      # the mouse buttons that count, right now
         self._done = threading.Event()
 
     def finish(self) -> None:
@@ -191,8 +190,7 @@ class Tracker(threading.Thread):
             buttons, keys, (cx, cy) = reader.read()
             inside = x <= cx < x + w and y <= cy < y + h
             ignored = {b for b in buttons if b in ignored or (b not in held and not inside)}
-            self.pressed = buttons - ignored
-            now = keys | self.pressed
+            now = keys | (buttons - ignored)
             if now != set(held):
                 held = [k for k in held if k in now] + sorted(now.difference(held))
                 self.events.append((time.time(), held))

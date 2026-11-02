@@ -9,8 +9,8 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QElapsedTimer, QObject, QPoint, QProcess, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QPainter, QPen, QRegion
+from PySide6.QtCore import QElapsedTimer, QObject, QProcess, QRect, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from . import inputs, media, platform_win
@@ -42,53 +42,6 @@ class _Frame(QWidget):
         else:
             p.setPen(QPen(QColor("#ff7a1a"), 3, Qt.DashLine))
         p.drawRect(self.rect().adjusted(1, 1, -2, -2))
-
-
-class _ClickMark(QWidget):
-    """A ring around the cursor while a mouse button is down, in a colour for each button.
-    ffmpeg draws the cursor into the frames itself, so the cursor can't change. This is an
-    ordinary window on the screen instead: it gets recorded with everything else, with no work
-    on the video afterwards. Clicks pass through it."""
-    SIZE = 46
-    RING = 7
-    COLORS = {inputs.LEFT: "#ffb300", inputs.MIDDLE: "#2ecc71", inputs.RIGHT: "#2f9bff"}
-    MIN_SHOW_SECONDS = 0.25          # a click lasts a tenth of a second: too short to notice
-
-    def __init__(self) -> None:
-        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
-                         | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.resize(self.SIZE, self.SIZE)
-        self.button = inputs.LEFT
-        self._until = 0.0
-        if not platform_win.IS_WIN:      # transparent can record as black: see shape_as_frame
-            inner = self.rect().adjusted(self.RING, self.RING, -self.RING, -self.RING)
-            self.setMask(QRegion(self.rect(), QRegion.Ellipse)
-                         .subtracted(QRegion(inner, QRegion.Ellipse)))
-
-    def follow(self, button: str | None, pos: QPoint) -> None:
-        now = time.monotonic()
-        if button is not None:
-            if button != self.button:
-                self.button = button
-                self.update()
-            self._until = now + self.MIN_SHOW_SECONDS
-        elif now >= self._until:
-            self.hide()
-            return
-        self.move(pos - self.rect().center())
-        self.show()
-
-    def paintEvent(self, _e) -> None:
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        inset = self.RING / 2
-        ring = QRectF(self.rect()).adjusted(inset, inset, -inset, -inset)
-        p.setPen(QPen(QColor("#111111"), self.RING))     # dark edge: shows on any background
-        p.drawEllipse(ring)
-        p.setPen(QPen(QColor(self.COLORS[self.button]), self.RING - 3))
-        p.drawEllipse(ring)
 
 
 class _Bar(QWidget):
@@ -181,9 +134,6 @@ class RecordSession(QObject):
         self.tracker: inputs.Tracker | None = None
         self._launched = self._stopped = 0.0
         self._first_frame: float | None = None
-        self.click_mark: _ClickMark | None = None
-        self._mark_timer = QTimer(self, interval=15)
-        self._mark_timer.timeout.connect(self._update_click_mark)
         self.mics = media.list_microphones(ffmpeg)
         self.frame = _Frame(self.global_rect)
         self.bar = _Bar(self, bool(self.mics), settings.record_mic)
@@ -232,9 +182,6 @@ class RecordSession(QObject):
                                  mic=self._mic())
         self.tracker = inputs.Tracker((self.x, self.y, self.w, self.h))
         self.tracker.start()
-        if self.settings.show_clicks:
-            self.click_mark = _ClickMark()
-            self._mark_timer.start()
         self._launched = time.time()
         self.proc = QProcess(self)
         self.proc.readyReadStandardError.connect(self._read_err)
@@ -300,18 +247,9 @@ class RecordSession(QObject):
         lines = self._stderr.decode(errors="replace").splitlines()
         return "\n".join(line for line in lines if "[info]" not in line).strip()
 
-    def _update_click_mark(self) -> None:
-        pos = QCursor.pos()
-        # with the whole screen recorded, the bar sits inside the video but isn't in it
-        pressed = () if self.bar.geometry().contains(pos) else self.tracker.pressed
-        self.click_mark.follow(next((b for b in inputs.MOUSE if b in pressed), None), pos)
-
     def _finish_tracking(self) -> None:
         if self.tracker is not None:
             self.tracker.finish()
-        self._mark_timer.stop()
-        if self.click_mark is not None:
-            self.click_mark.close()
 
     def _save_inputs(self) -> None:
         first = self._first_frame
