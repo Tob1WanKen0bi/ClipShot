@@ -374,13 +374,16 @@ class ClipShot(QObject):
         self._editor_hidden = False
 
     def _on_cancel(self) -> None:
+        self._reset()
+        self._give_back_focus()
+
+    def _reset(self) -> None:
         self._session = None
         self._scroller = None
         self._recorder = None
         self._countdown = None
         self._update_tray_labels()
         self._restore_editor()
-        self._give_back_focus()
 
     def _on_scroll_region(self, shot, rect) -> None:
         self._session = None
@@ -407,8 +410,10 @@ class ClipShot(QObject):
         self._update_tray_labels()
 
     def _start_failed(self, what: str, err: Exception) -> None:
-        self._on_cancel()
+        self._reset()
+        # first the message: on a Mac, an app that has hidden itself would show it to nobody
         QMessageBox.warning(self._visible_editor(), "ClipShot", f"{what} could not start:\n\n{err}")
+        self._give_back_focus()
 
     def _on_recorded(self, path: Path) -> None:
         self._recorder = None

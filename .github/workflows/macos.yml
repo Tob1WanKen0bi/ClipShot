@@ -24,6 +24,10 @@ jobs:
       - name: Build the app and the disk image
         run: bash build-mac.sh
 
+      - name: ffmpeg from Homebrew, as on a real Mac
+        run: brew install ffmpeg
+        continue-on-error: true
+
       - name: Test on this Mac
         run: .venv-mac/bin/python tests/test_macos.py
         timeout-minutes: 8

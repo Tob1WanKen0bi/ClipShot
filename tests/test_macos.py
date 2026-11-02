@@ -77,6 +77,24 @@ def changed(a, b):
     return sum(a.pixel(x, y) != b.pixel(x, y) for y in range(0, a.height(), 2) for x in range(a.width()))
 
 
+def windows_of(pids):
+    """Every window these processes have on the screen, floating ones too: (layer, x, y, w, h)."""
+    listed = mac.cg.CGWindowListCopyWindowInfo(1 | 16, 0)
+    pid_key, layer_key, bounds_key = (mac._symbol(mac.cg, k)
+                                      for k in ("kCGWindowOwnerPID", "kCGWindowLayer", "kCGWindowBounds"))
+    out = []
+    for i in range(mac.cf.CFArrayGetCount(listed)):
+        window = mac.cf.CFArrayGetValueAtIndex(listed, i)
+        if mac._number(window, pid_key, 0) in pids:
+            r = mac._Rect()
+            mac.cg.CGRectMakeWithDictionaryRepresentation(mac.cf.CFDictionaryGetValue(window, bounds_key),
+                                                          mac.byref(r))
+            out.append((int(mac._number(window, layer_key, 0)), round(r.origin.x), round(r.origin.y),
+                        round(r.size.width), round(r.size.height)))
+    mac.cf.CFRelease(listed)
+    return out
+
+
 CMD_KEY, SHIFT_KEY, OPTION_KEY, CONTROL_KEY = 0x37, 0x38, 0x3A, 0x3B
 FLAGS = {CMD_KEY: 0x100000, SHIFT_KEY: 0x20000, OPTION_KEY: 0x80000, CONTROL_KEY: 0x40000}
 mac.cg.CGEventCreateKeyboardEvent.argtypes = [mac.c_void_p, mac.c_uint16, mac.c_bool]
@@ -798,6 +816,58 @@ def test_built_app():
         if not ended:
             screenshot("app_not_quit")
             proc.kill()
+
+    # what people do first: a fresh start with nothing open, an area dragged out for a video, the
+    # Record button clicked, and the hotkey to stop
+    with open(OUT / "app_stderr_fresh.txt", "w") as err:
+        proc = subprocess.Popen([str(exe), "--background"], stdout=err, stderr=err)
+        wait(7000)
+        before = captures("*.mp4")
+        press(0x1C, CMD_KEY, SHIFT_KEY)       # ⌘⇧8
+        wait(2000)
+        screenshot("app_video_overlay")
+        mouse("move", 200, 200)
+        mouse("down", 200, 200)
+        for step in range(1, 9):
+            mouse("drag", 200 + step * 40, 200 + step * 25)
+        mouse("up", 520, 400)
+        wait(3000)
+        screenshot("app_video_dragged")
+        shown = windows_of({int(p) for p in running()})
+        note(f"after letting go: {shown}")
+        bar = next((w for w in shown if w[2] >= 400 and w[3] < 900), None)
+        ok(bar, "letting go of a dragged area brings up the recording bar")
+        ok(any(w[1] < 200 and w[2] < 200 for w in shown), "and the frame around the area")
+        if bar:
+            x, y = bar[1] + bar[3] - 135, bar[2] + bar[4] // 2
+            mouse("move", x, y)
+            wait(300)
+            mouse("down", x, y)
+            mouse("up", x, y)
+            wait(3500)
+            screenshot("app_video_recording")
+            note(subprocess.run(["pgrep", "-fl", "ffmpeg"], capture_output=True, text=True).stdout[:400])
+            press(0x1C, CMD_KEY, SHIFT_KEY)
+            ok(wait_for(lambda: captures("*.mp4") == before + 1, 10000), "clicking Record, then ⌘⇧8 saves it")
+            wait(3000)
+            newest = max(save_dir.glob("*.mp4"), key=lambda f: f.stat().st_mtime)
+            if ffmpeg_path:
+                stream = next((l.strip() for l in probe(newest).splitlines() if "Video:" in l), "")
+                ok(re.search(r"\b320x200\b", stream), f"and it shows the dragged area ({stream})")
+        else:
+            subprocess.run(["sample", str(proc.pid), "2", "-file", str(OUT / "app_stuck.txt")],
+                           capture_output=True, check=False)
+            press(0x35)
+        press(0x0C, CMD_KEY)
+        if not wait_for(lambda: proc.poll() is not None, 8000):
+            screenshot("app_fresh_not_quit")
+            proc.kill()
+    note("what it printed: " + (OUT / "app_stderr_fresh.txt").read_text()[-1500:])
+
+    subprocess.run(["open", "-R", str(app)], check=False)
+    wait(3000)
+    screenshot("app_in_finder")
+
     crashes = list(Path.home().glob("Library/Logs/DiagnosticReports/ClipShot*"))
     ok(not crashes, f"no crash reports ({[c.name for c in crashes]})")
     for c in crashes:
