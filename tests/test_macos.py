@@ -4,6 +4,7 @@ run anywhere else, where those would be somebody's own."""
 import json
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -70,6 +71,12 @@ def screenshot(name):
     return QImage(str(path))
 
 
+def changed(a, b):
+    """How many pixels differ between two pictures of the screen (every other row)."""
+    a, b = a.convertToFormat(QImage.Format_RGB32), b.convertToFormat(QImage.Format_RGB32)
+    return sum(a.pixel(x, y) != b.pixel(x, y) for y in range(0, a.height(), 2) for x in range(a.width()))
+
+
 CMD_KEY, SHIFT_KEY, OPTION_KEY, CONTROL_KEY = 0x37, 0x38, 0x3A, 0x3B
 FLAGS = {CMD_KEY: 0x100000, SHIFT_KEY: 0x20000, OPTION_KEY: 0x80000, CONTROL_KEY: 0x40000}
 mac.cg.CGEventCreateKeyboardEvent.argtypes = [mac.c_void_p, mac.c_uint16, mac.c_bool]
@@ -85,7 +92,8 @@ def press(code, *mods):
 
     def post(key, down):
         event = mac.cg.CGEventCreateKeyboardEvent(None, key, down)
-        mac.cg.CGEventSetFlags(event, flags)
+        # a keyboard marks its arrow keys as number pad and Fn keys, which Qt sees as a modifier
+        mac.cg.CGEventSetFlags(event, flags | (0xA00000 if key in (0x7B, 0x7C, 0x7D, 0x7E) else 0))
         mac.cg.CGEventPost(0, event)
         mac.cf.CFRelease(event)
         time.sleep(0.03)
@@ -576,12 +584,46 @@ def test_player():
     wait(1000)
     page.player.pause()
     ok(page.player.position() > 1000, f"it plays ({page.player.position()} ms)")
+    page.player.setPosition(0)
+    wait(400)
+    shown = []
+    page.screen.videoSink().videoFrameChanged.connect(
+        lambda f: shown.append(f.startTime() // 1000) if f.isValid() else None)
+    fd = page.frame_ms()
+    for name, step, start in (("→", {"frames": 1}, fd), ("→", {"frames": 1}, 2 * fd), ("←", {"frames": -1}, fd),
+                              ("⇧→", {"ms": 1000}, fd + 1000), ("⇧←", {"ms": -1000}, fd)):
+        shown.clear()
+        page.step(**step)
+        wait_for(lambda: shown, 1500)
+        wait(150)
+        at = shown[-1] if shown else None
+        ok(at is not None and abs(at - start) <= fd / 2 + 1, f"{name} lands on the frame at {start:.0f} ms ({at})")
+
+    # what the Export buttons run
+    overlay = page.inputs_log.write_overlay(Path(tempfile.mkdtemp()), 500, 2000)
+    ok(overlay, "the mouse and key labels can be drawn for an export")
+    cut = save_dir / "ClipShot_test_export.mp4"
+    done = subprocess.run(media.export_mp4_args(ffmpeg_path, recorded, cut, 500, 2000, overlay=overlay),
+                          capture_output=True, text=True)
+    frames = re.findall(r"frame=\s*(\d+)", done.stdout)
+    ok(done.returncode == 0 and frames and abs(int(frames[-1]) - 45) <= 1,
+       f"an MP4 export keeps the chosen part, labels burned in ({frames[-1:]} frames) {done.stderr[-300:]}")
+    plain = save_dir / "ClipShot_test_plain.mp4"
+    subprocess.run(media.export_mp4_args(ffmpeg_path, recorded, plain, 500, 2000), capture_output=True, text=True)
+    pictures = []
+    for video in (cut, plain):
+        png = video.with_suffix(".png")
+        subprocess.run([ffmpeg_path, "-loglevel", "error", "-y", "-i", str(video), "-frames:v", "1", str(png)], check=False)
+        pictures.append(QImage(str(png)))
+        png.unlink(missing_ok=True)
+    ok(changed(*pictures) > 50, f"and the labels are in the picture ({changed(*pictures)} pixels)")
+    plain.unlink(missing_ok=True)
+    gif = save_dir / "ClipShot_test.gif"
+    done = subprocess.run(media.export_gif_args(ffmpeg_path, recorded, gif, 0, 2000, 10, 240, overlay=overlay),
+                          capture_output=True, text=True)
+    ok(done.returncode == 0 and QImage(str(gif)).width() == 240, f"a GIF can be exported from it {done.stderr[-300:]}")
     ed.close()
     wait(300)
-    gif = save_dir / "ClipShot_test.gif"
-    subprocess.run([ffmpeg_path, "-hide_banner", "-loglevel", "error", "-y", "-i", str(recorded), "-t", "2",
-                    "-vf", "fps=10,scale=240:-1", str(gif)], check=False)
-    ok(gif.exists(), "a GIF can be exported from it")
     ed = EditorWindow(settings_store)
     ed.resize(900, 600)
     ok(ed.open_path(gif), "a GIF opens in the player")
@@ -713,6 +755,21 @@ def test_built_app():
             note(next((l.strip() for l in probe(newest).splitlines() if "Video:" in l), "no video stream"))
         ok(inputs.log_file(newest).exists(), "with its notes")
         note(f"notes: {inputs.log_file(newest).read_text()[:300] if inputs.log_file(newest).exists() else None}")
+
+        # the video keys, pressed for real, on the video the app has just opened
+        picture = screenshot("app_recorded")
+        wait(800)
+        still = changed(picture, screenshot("app_recorded"))
+        for name, code, mods in (("→", 0x7C, ()), ("←", 0x7B, ()), ("⇧→", 0x7C, (SHIFT_KEY,)),
+                                 ("⇧←", 0x7B, (SHIFT_KEY,)), ("Space", 0x31, ())):
+            press(code, *mods)
+            wait(800)
+            now = screenshot("app_stepped")
+            moved = changed(picture, now)
+            ok(moved > still, f"{name} moves the video ({moved} pixels change, {still} without a key)")
+            picture = now
+        press(0x31)
+        wait(500)
 
         # (macOS's own question from earlier is still on the screen, and counts as a window)
         with_editor = len(mac.list_windows())
