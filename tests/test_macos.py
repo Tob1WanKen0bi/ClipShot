@@ -23,6 +23,7 @@ OUT.mkdir(exist_ok=True)
 
 from PySide6.QtCore import QEventLoop, QPoint, QRect, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QKeySequence, QPainter, QPixmap  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget  # noqa: E402
 
 qapp = QApplication(sys.argv[:1])
@@ -552,6 +553,37 @@ def test_scroll_event():
     ok(True, "scrolling at a place doesn't crash")
 
 
+def test_scrubby_zoom():
+    img = QImage(1800, 1400, QImage.Format_RGB32)
+    img.fill(QColor("#4477aa"))
+    ed = EditorWindow(settings_store)
+    ed.resize(1100, 720)
+    ok(ed.open_doc(document.from_image(img)), "a capture opens for zooming")
+    ed.show()
+    wait(600)
+    view, vp = ed.view, ed.view.viewport()
+    for name, mods in (("⌘", Qt.ControlModifier), ("⌃", Qt.MetaModifier)):
+        view.set_zoom(1.0)
+        view.setFocus()
+        at = QPoint(300, 300)
+        anchor = view.mapToScene(at)
+        QTest.keyPress(view, Qt.Key_Space, mods)
+        QTest.mousePress(vp, Qt.LeftButton, mods, at)
+        QTest.mouseMove(vp, at - QPoint(0, 120))
+        wait(50)
+        ok(abs(view.zoom() - 2.0) < 0.02, f"{name} Space, dragged up: zooms in ({view.zoom():.2f})")
+        drift = view.mapFromScene(anchor) - at
+        ok(drift.manhattanLength() <= 2, f"around the spot pressed ({drift.x()}, {drift.y()})")
+        QTest.mouseMove(vp, at + QPoint(0, 120))
+        wait(50)
+        ok(abs(view.zoom() - 0.5) < 0.02, f"dragged down: zooms out ({view.zoom():.2f})")
+        QTest.mouseRelease(vp, Qt.LeftButton, mods, at + QPoint(0, 120))
+        QTest.keyRelease(view, Qt.Key_Space, mods)
+    ok(not [i for i in view.scene().items() if getattr(i, "is_annotation", False)], "and nothing gets drawn")
+    ed.close()
+    wait(300)
+
+
 def test_editor():
     img = QImage(900, 560, QImage.Format_RGB32)
     img.fill(QColor("#4477aa"))
@@ -727,6 +759,8 @@ def test_built_app():
     subprocess.Popen(["open", "-n", str(app), "--args", "--background"])
     wait(9000)
     ok(running(), "started like any app, it keeps running")
+    log = mac.log_file()
+    ok(log.exists() and "--- started" in log.read_text(), f"and keeps a log ({log})")
     screenshot("app_started")
     ask()                          # a second start asks the running one for the editor
     wait(3000)
@@ -771,6 +805,11 @@ def test_built_app():
         press(0x24)                           # Enter: the whole screen
         wait(1500)
         screenshot("app_record_ready")
+        room = QGuiApplication.primaryScreen().availableGeometry()
+        shown = windows_of({int(p) for p in running()})
+        bar = next((w for w in shown if w[3] < 900), None)
+        ok(bar and room.top() <= bar[2] and bar[2] + bar[4] <= room.bottom() + 1,
+           f"for the whole screen, the bar is clear of the Dock and menu bar ({bar}, room {room.getRect()})")
         press(0x24)                           # Enter on the bar: start
         wait(3500)
         ask("--video")                        # the video hotkey's job: stop
@@ -854,6 +893,30 @@ def test_built_app():
             if ffmpeg_path:
                 stream = next((l.strip() for l in probe(newest).splitlines() if "Video:" in l), "")
                 ok(re.search(r"\b320x200\b", stream), f"and it shows the dragged area ({stream})")
+
+            # an area down to the Dock: the bar goes elsewhere, and the hotkey starts it too
+            press(0x0D, CMD_KEY)              # ⌘W: the editor that opened
+            wait(1000)
+            before = captures("*.mp4")
+            press(0x1C, CMD_KEY, SHIFT_KEY)
+            wait(2000)
+            mouse("move", 60, 60)
+            mouse("down", 60, 60)
+            for step in range(1, 9):
+                mouse("drag", 60 + step * 110, 60 + step * 80)
+            mouse("up", 950, 700)
+            wait(3000)
+            room = QGuiApplication.primaryScreen().availableGeometry()
+            shown = windows_of({int(p) for p in running()})
+            note(f"down to the Dock: {shown}, room {room.getRect()}")
+            bar = next((w for w in shown if w[4] < 100), None)
+            ok(bar and room.top() <= bar[2] and bar[2] + bar[4] <= room.bottom() + 1,
+               "an area reaching the Dock leaves the bar in view")
+            press(0x1C, CMD_KEY, SHIFT_KEY)   # starts it, with the bar nowhere to click
+            wait(3000)
+            press(0x1C, CMD_KEY, SHIFT_KEY)   # and stops it
+            ok(wait_for(lambda: captures("*.mp4") == before + 1, 10000), "⌘⇧8 alone starts and stops a recording")
+            wait(2000)
         else:
             subprocess.run(["sample", str(proc.pid), "2", "-file", str(OUT / "app_stuck.txt")],
                            capture_output=True, check=False)
@@ -887,6 +950,7 @@ section("mouse and keys", test_tracker)
 section("scroll events", test_scroll_event)
 section("scrolling capture", test_scrolling)
 section("the editor", test_editor)
+section("scrubby zoom", test_scrubby_zoom)
 section("the player", test_player)
 section("settings and starting at sign-in", test_settings)
 section("the recent captures bar", test_library_keys)

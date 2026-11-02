@@ -6,13 +6,18 @@ Every function is a safe no-op on other platforms.
 from __future__ import annotations
 
 import ctypes
+import faulthandler
+import os
+import platform
 import subprocess
 import sys
+import time
 from ctypes import (byref, c_bool, c_char_p, c_double, c_int, c_int32, c_long, c_uint8, c_uint16,
                     c_uint32, c_ulong, c_void_p, sizeof)
 
 IS_MAC = sys.platform == "darwin"
 _asked_accessibility = False
+_log = None
 PRIVACY_PANE = "x-apple.systempreferences:com.apple.preference.security?Privacy_"
 
 CMD, SHIFT, OPTION, CONTROL = 0x100, 0x200, 0x800, 0x1000      # Carbon's modifier flags
@@ -156,6 +161,39 @@ def _fourcc(text: bytes) -> int:
 
 
 # --- windows ------------------------------------------------------------
+
+def log_file():
+    from pathlib import Path
+    return Path.home() / "Library" / "Logs" / "ClipShot" / "ClipShot.log"
+
+
+def start_log() -> None:
+    """An app started from the Finder has no console. What it prints goes to a file the user can
+    send: errors, and where it was if it crashed or stopped responding. Never what was typed."""
+    global _log
+    if not IS_MAC or os.getppid() != 1:       # from a terminal or a test, it prints there
+        return
+    path = log_file()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size > 1_000_000:
+            path.unlink()
+        _log = open(path, "a", buffering=1, encoding="utf-8", errors="replace")
+    except OSError:
+        return
+    os.dup2(_log.fileno(), 1)                 # Qt and ffmpeg's messages too
+    os.dup2(_log.fileno(), 2)
+    sys.stdout = sys.stderr = _log
+    faulthandler.enable(_log)
+    print(f"--- started {time.strftime('%Y-%m-%d %H:%M:%S')}, macOS {platform.mac_ver()[0]}")
+
+
+def keep_watch() -> None:
+    """Once a second from the main loop: when five seconds pass without it, the log gets where
+    the app is stuck."""
+    if _log is not None:
+        faulthandler.dump_traceback_later(5, file=_log)
+
 
 def list_windows() -> list:
     """Visible app windows, topmost first, as platform_win.WinInfo with their rectangles in

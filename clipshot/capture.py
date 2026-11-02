@@ -51,6 +51,12 @@ class ScreenShot:
     geo: QRect           # the screen's logical geometry when it was grabbed
     name: str
 
+    def bar_area(self) -> QRect:
+        """Where a bar may go. On a Mac the Dock and the menu bar lie above it and would hide it,
+        and with it the only way to go on."""
+        screen = self.live_screen()
+        return screen.availableGeometry() if platform_mac.IS_MAC else screen.geometry()
+
     def live_screen(self) -> QScreen:
         """Windows replaces QScreen objects when displays are reconfigured (scaling,
         resolution, a monitor waking up), so look the screen up again by name."""

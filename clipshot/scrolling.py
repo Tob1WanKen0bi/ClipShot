@@ -161,6 +161,8 @@ class ScrollCapture(QObject):
         self.timer.timeout.connect(self._tick)
 
     def start(self) -> None:
+        platform_mac.keep_in_every_space(self.frame)
+        platform_mac.keep_in_every_space(self.toolbar)
         self.frame.show()
         self.toolbar.adjustSize()
         self._place_toolbar()
@@ -172,7 +174,7 @@ class ScrollCapture(QObject):
         QTimer.singleShot(120, lambda: self.timer.start(330))
 
     def _place_toolbar(self) -> None:
-        geo = self.shot.live_screen().geometry()
+        geo = self.shot.bar_area()
         tb = self.toolbar
         r = self.global_rect
         x = max(geo.left() + 4, min(r.center().x() - tb.width() // 2, geo.right() - tb.width() - 4))
@@ -180,7 +182,7 @@ class ScrollCapture(QObject):
         if y + tb.height() > geo.bottom():
             y = r.top() - tb.height() - 10
         if y < geo.top():
-            y = r.bottom() - tb.height() - 10
+            y = min(r.bottom(), geo.bottom()) - tb.height() - 10
         tb.move(x, y)
 
     def _grab(self) -> QImage:

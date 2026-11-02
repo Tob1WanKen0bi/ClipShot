@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import sys
+import traceback
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
@@ -44,6 +45,7 @@ class ClipShot(QObject):
             self._starting = True
             QTimer.singleShot(2000, lambda: setattr(self, "_starting", False))
             qapp.applicationStateChanged.connect(self._on_app_state)
+            QTimer(self, interval=1000, timeout=platform_mac.keep_watch).start()
         self.hotkey_pressed.connect(self._on_hotkey)
         self.register_hotkeys()
 
@@ -74,6 +76,7 @@ class ClipShot(QObject):
         menu.addAction(icons.icon("settings"), "Settings…", self.show_settings)
         menu.addSeparator()
         menu.addAction("Quit ClipShot", self.quit)
+        menu.aboutToShow.connect(self._update_tray_labels)
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(self._tray_activated)
         self._tray_menu = menu
@@ -113,13 +116,13 @@ class ClipShot(QObject):
 
     def _update_tray_labels(self) -> None:
         s = self.settings
-        recording = self._recorder is not None
+        video = ("Record video" if self._recorder is None else
+                 "Start recording" if self._recorder.state == "ready" else "Stop recording")
         capture = f"Capture ({s.capture_delay} s delay)" if s.capture_delay else "Capture"
         for act, label, key in ((self._act_capture, capture, s.hotkey_capture),
                                 (self._act_previous, "Capture previous area", s.hotkey_previous),
                                 (self._act_scroll, "Scrolling capture", s.hotkey_scroll),
-                                (self._act_video, "Stop recording" if recording else "Record video",
-                                 s.hotkey_video)):
+                                (self._act_video, video, s.hotkey_video)):
             act.setText(f"{label}\t{key}" if key else label)
 
     def _tray_activated(self, reason) -> None:
@@ -279,7 +282,7 @@ class ClipShot(QObject):
     def start_capture(self, mode: str) -> None:
         if self._recorder is not None:
             if mode == "video":
-                self._recorder.stop()      # the video hotkey toggles recording
+                self._recorder.toggle()    # the video hotkey starts and stops recording
             return
         if self._countdown is not None:
             if mode in ("image", "previous"):
@@ -410,6 +413,7 @@ class ClipShot(QObject):
         self._update_tray_labels()
 
     def _start_failed(self, what: str, err: Exception) -> None:
+        traceback.print_exc()
         self._reset()
         # first the message: on a Mac, an app that has hidden itself would show it to nobody
         QMessageBox.warning(self._visible_editor(), "ClipShot", f"{what} could not start:\n\n{err}")
@@ -510,6 +514,7 @@ def main(argv: list[str] | None = None) -> int:
            else "editor")
     if _send_to_running(cmd or "noop"):
         return 0
+    platform_mac.start_log()
 
     migrate.from_screensnap()          # the first start after the rename from ScreenSnap
     migrate.captures_folder_to_clipshot()

@@ -145,6 +145,9 @@ class RecordSession(QObject):
         self.ticker.timeout.connect(self._tick)
 
     def start(self) -> None:
+        # first: a window shown over an app in full screen would otherwise go to another Space
+        platform_mac.keep_in_every_space(self.frame)
+        platform_mac.keep_in_every_space(self.bar)
         self.frame.show()
         self.bar.adjustSize()
         self._place_bar()
@@ -155,16 +158,20 @@ class RecordSession(QObject):
         exclude_from_capture(self.bar)
         platform_mac.keep_in_every_space(self.frame)
         platform_mac.keep_in_every_space(self.bar)
+        if media.IS_MAC:
+            print(f"recording: area {self.global_rect.getRect()}, bar {self.bar.geometry().getRect()}, "
+                  f"room {self.shot.bar_area().getRect()}, scale {self.shot.dpr}, ffmpeg {self.ffmpeg}, "
+                  f"{len(self.mics)} microphones", flush=True)
 
     def _place_bar(self) -> None:
-        geo = self.shot.live_screen().geometry()
+        geo = self.shot.bar_area()
         bar, r = self.bar, self.global_rect
         x = max(geo.left() + 4, min(r.center().x() - bar.width() // 2, geo.right() - bar.width() - 4))
         y = r.bottom() + 12
         if y + bar.height() > geo.bottom():
             y = r.top() - bar.height() - 12
         if y < geo.top():
-            y = r.bottom() - bar.height() - 12     # full screen: sits inside, but is not recorded
+            y = min(r.bottom(), geo.bottom()) - bar.height() - 12    # full screen: sits inside, not recorded
         bar.move(x, y)
 
     def _mic(self) -> str | None:
