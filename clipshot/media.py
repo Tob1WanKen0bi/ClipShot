@@ -14,7 +14,7 @@ from PySide6.QtCore import QStandardPaths
 
 IS_WIN = sys.platform == "win32"
 NO_WINDOW = 0x08000000 if IS_WIN else 0      # CREATE_NO_WINDOW: no console flash
-VIDEO_SUFFIXES = (".mp4",)
+VIDEO_SUFFIXES = (".mp4", ".gif")      # GIFs open in the same player as recordings
 INSTALL_HINT = ("ClipShot uses ffmpeg to record and export videos, but could not find it.\n\n"
                 + ("Let ClipShot download it, or install it yourself with:\n"
                    "    winget install Gyan.FFmpeg\nand try again, or set its path in Settings."
@@ -160,6 +160,8 @@ def _overlay_filter(overlay: tuple[Path, int]) -> str:
 def export_mp4_args(ffmpeg: str, src: Path, out: Path, start_ms: int, end_ms: int,
                     width: int = 0, overlay: tuple[Path, int] | None = None) -> list[str]:
     scale = f"scale={width}:-2:flags=lanczos" if width else ""
+    if not scale and src.suffix.lower() == ".gif":
+        scale = "crop=trunc(iw/2)*2:trunc(ih/2)*2"      # H.264 needs even sizes; GIFs may not be
     if overlay:
         chain = ",".join(filter(None, [_overlay_filter(overlay), scale]))
         vf = ["-filter_complex", chain + "[v]", "-map", "[v]", "-map", "0:a?"]

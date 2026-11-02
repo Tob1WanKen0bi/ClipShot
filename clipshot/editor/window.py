@@ -809,7 +809,7 @@ class EditorWindow(QMainWindow):
         self.act_redo.setEnabled(image and self.undo.canRedo())
         self.act_copy.setEnabled(mode != "empty")
         self.act_copy.setToolTip("Copy with all annotations (Ctrl+C)" if image
-                                 else "Copy the video file (Ctrl+C)")
+                                 else "Copy the file (Ctrl+C)")
         self.drag_btn.setEnabled(mode != "empty")
         for w in (self.size_label, self.fit_btn, self.one_btn, self.zoom_label):
             w.setVisible(image)
@@ -1277,8 +1277,8 @@ class EditorWindow(QMainWindow):
     def copy_to_clipboard(self) -> None:
         if self.mode == "video" and self.path is not None:
             copy_file_to_clipboard(self.path)
-            self.statusBar().showMessage("Video file copied – paste it into a chat, mail or "
-                                         "Explorer", 3000)
+            self.statusBar().showMessage("File copied – paste it into a chat, mail or Explorer",
+                                         3000)
         elif self.mode == "image":
             QApplication.clipboard().setImage(self.render_image())
             self.statusBar().showMessage("Copied to clipboard", 2000)

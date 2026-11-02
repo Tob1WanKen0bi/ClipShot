@@ -1,4 +1,4 @@
-"""The editor's recent-captures tray: every PNG and recording in the save folder."""
+"""The editor's recent-captures tray: every PNG, recording and GIF in the save folder."""
 from __future__ import annotations
 
 import subprocess

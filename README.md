@@ -64,7 +64,8 @@ There is one editor window, as in Snagit:
   windows; off until you press it), and the light/dark theme switch.
 - **Left bar:** the drawing tools, like Photoshop. The chip at the bottom shows the current
   tool's colour and size; click it, or click the active tool again, to change them.
-- **Recent captures tray** along the bottom: every screenshot and recording in your save folder.
+- **Recent captures tray** along the bottom: every screenshot, recording and GIF in your save
+  folder.
   Click one to switch to it; your edits to the current capture are saved first. Right-click to
   copy, rename or delete it, or to insert it into the open capture. After a click in the tray,
   `Del` moves the selected captures to the recycle bin and `Ctrl+←` / `Ctrl+→` open the newer or
@@ -120,6 +121,9 @@ the timeline to trim, then **Export MP4…** or **Export GIF…**. For GIFs, pic
 width next to the buttons; GIFs get large quickly, so 800 px or less is a good start. The
 recording itself stays untouched, so you can export it again with different settings.
 `Ctrl+C` copies the video file, ready to paste into a chat, an email or Explorer.
+
+GIFs in your save folder open in the same player: play, drag along the timeline, step frame by
+frame, trim and export. You can't draw on them.
 
 While recording, ClipShot notes which mouse buttons and keys you press, such as
 `Alt + Left Mouse`. Tick **Show mouse & keys** beside the trim buttons to show them on the video

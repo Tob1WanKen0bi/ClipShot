@@ -329,6 +329,12 @@ class Log:
         return listing, round(margin)
 
 
+def _has_notes(video: Path) -> bool:
+    """False for GIFs. One exported from a recording usually shares its name, but the notes are
+    the recording's: renaming or deleting the GIF has to leave them alone."""
+    return video.suffix.lower() != ".gif"
+
+
 def log_file(video: Path) -> Path:
     """Next to the video, with the same name: Clip.mp4 has Clip.keys.json."""
     return video.with_name(video.stem + ".keys.json")
@@ -352,6 +358,8 @@ def save(video: Path, size: tuple[int, int], events: list) -> None:
 
 
 def load(video: Path) -> Log | None:
+    if not _has_notes(video):
+        return None
     target = log_file(video)
     try:
         if not target.exists() and _old_log_file(video).exists():
@@ -363,6 +371,8 @@ def load(video: Path) -> Log | None:
 
 
 def rename(video: Path, new_video: Path) -> None:
+    if not _has_notes(video):
+        return
     try:
         os.replace(log_file(video), log_file(new_video))
     except OSError:
@@ -371,5 +381,5 @@ def rename(video: Path, new_video: Path) -> None:
 
 def trash(video: Path) -> None:
     """Into the recycle bin with its video, so restoring the video can bring it back too."""
-    if log_file(video).exists():
+    if _has_notes(video) and log_file(video).exists():
         QFile.moveToTrash(str(log_file(video)))

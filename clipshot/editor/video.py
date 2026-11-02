@@ -504,8 +504,8 @@ class VideoPage(QWidget):
         if not ffmpeg:
             return
         suffix = ".gif" if kind == "gif" else ".mp4"
-        default = self.path.with_name(self.path.stem + ("" if kind == "gif" else "_export")
-                                      + suffix)
+        plain = kind == "gif" and self.path.suffix.lower() != ".gif"
+        default = self.path.with_name(self.path.stem + ("" if plain else "_export") + suffix)
         name, _ = QFileDialog.getSaveFileName(
             self, f"Export {kind.upper()}", str(default),
             "GIF animation (*.gif)" if kind == "gif" else "MP4 video (*.mp4)")
