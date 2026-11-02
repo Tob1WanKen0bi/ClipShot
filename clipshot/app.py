@@ -143,6 +143,21 @@ class ClipShot(QObject):
             self.open_file(Path(cmd[5:]))
         elif cmd in ("editor", "library"):
             self.show_editor()
+        elif cmd == "start":
+            self._start_up()
+
+    def _start_up(self) -> None:
+        """A plain start: wait in the tray if Settings says so. Without a tray there would be
+        nothing to see, so the editor opens anyway."""
+        if not (self.settings.start_minimized and QSystemTrayIcon.isSystemTrayAvailable()):
+            self.show_editor()
+            return
+        key = self.settings.hotkey_capture
+        how = (f"Press {key} to capture; double-click the icon to open the editor." if key else
+               "Click the icon to capture; double-click it to open the editor.")
+        # sooner than a hotkey warning, which then replaces this notice
+        QTimer.singleShot(500, lambda: self.tray.showMessage(
+            "ClipShot", f"Running in the tray. {how}", QSystemTrayIcon.Information, 5000))
 
     # ------------------------------------------------------------ windows
     def _get_editor(self) -> tuple[EditorWindow, bool]:
@@ -422,5 +437,7 @@ def main(argv: list[str] | None = None) -> int:
     migrate.from_screensnap()          # the first start after the rename from ScreenSnap
     app = ClipShot(qapp)
     if cmd:
-        QTimer.singleShot(0, lambda: app.handle_command(cmd))
+        # "editor" is what a second start asks of the running one; a first start follows Settings
+        first = "start" if cmd == "editor" else cmd
+        QTimer.singleShot(0, lambda: app.handle_command(first))
     return qapp.exec()

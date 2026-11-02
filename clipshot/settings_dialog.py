@@ -89,9 +89,13 @@ class SettingsDialog(QDialog):
         self.autosave.setChecked(settings.autosave_edits)
         self.autoscroll = QCheckBox("Scroll automatically during scrolling capture")
         self.autoscroll.setChecked(settings.auto_scroll)
+        self.minimized = QCheckBox("Start minimised to the tray")
+        self.minimized.setChecked(settings.start_minimized)
+        self.minimized.setToolTip("Turn off to open the editor every time you start ClipShot")
         self.startup = QCheckBox("Start ClipShot when I sign in")
         self.startup.setChecked(settings.start_with_os)
-        for cb in (self.clip, self.editor, self.autosave, self.autoscroll, self.startup):
+        for cb in (self.clip, self.editor, self.autosave, self.autoscroll, self.minimized,
+                   self.startup):
             form.addRow("", cb)
 
         # --- pen tablet (Windows reads tablets either through Windows Ink or the driver)
@@ -203,6 +207,7 @@ class SettingsDialog(QDialog):
         s.open_editor = self.editor.isChecked()
         s.autosave_edits = self.autosave.isChecked()
         s.auto_scroll = self.autoscroll.isChecked()
+        s.start_minimized = self.minimized.isChecked()
         s.ffmpeg_path = self.ffmpeg.text().strip()
         s.mic_device = self.mic.currentData() or ""
         if self.startup.isChecked() != s.start_with_os:

@@ -23,9 +23,11 @@ bash install-linux.sh   # Linux (made for Rocky Linux 9 + KDE): sets it up, adds
 ./run.sh                # Linux, from source
 ```
 
-Starting ClipShot opens the editor with your newest capture. It keeps running in the system
-tray when you close the editor, so the hotkeys keep working. Left-click the tray icon to
-capture; middle- or double-click it to open the editor again.
+ClipShot starts minimised to the system tray, with a short notice, so the hotkeys work right
+away and no window is in your way. Starting it again opens the editor with your newest capture;
+to have the editor open at every start, turn off **Start minimised to the tray** in Settings.
+It keeps running in the tray when you close the editor. Left-click the tray icon to capture;
+middle- or double-click it to open the editor.
 
 Video recording and export use **ffmpeg**. If it isn't installed, ClipShot offers to download
 it the first time you record or export a video: on Windows about 115 MB from gyan.dev, on Linux

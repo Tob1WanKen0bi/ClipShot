@@ -190,6 +190,7 @@ if [ "$admin" = 1 ]; then
 fi
 say ""
 say "Start ClipShot from the application menu, or with: $DIR/run.sh"
+say "It starts minimised to the tray; start it again to open the editor."
 if [ "${KDE_SESSION_VERSION:-}" = 5 ]; then
     say "Keyboard shortcuts: System Settings > Shortcuts > Shortcuts > Add Application... >"
 else

@@ -67,6 +67,14 @@ class Settings:
         self._set("open_editor", value)
 
     @property
+    def start_minimized(self) -> bool:
+        return self._get("start_minimized", True, bool)
+
+    @start_minimized.setter
+    def start_minimized(self, value: bool) -> None:
+        self._set("start_minimized", value)
+
+    @property
     def autosave_edits(self) -> bool:
         return self._get("autosave_edits", True, bool)
 
