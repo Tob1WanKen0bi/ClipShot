@@ -181,6 +181,12 @@ def _overlay_filter(overlay: tuple[Path, int]) -> str:
     return f"[0:v][1:v]overlay=(W-w)/2:H-h-{overlay[1]}"
 
 
+def _overlay_end(start_ms: int, end_ms: int, overlay: tuple[Path, int] | None) -> list[str]:
+    """The labels' list runs on past the chosen part, and the overlay filter holds the video's
+    last frame until it ends: without this an export runs about a second too long."""
+    return ["-t", f"{max(1, end_ms - start_ms) / 1000:.3f}"] if overlay else []
+
+
 def export_mp4_args(ffmpeg: str, src: Path, out: Path, start_ms: int, end_ms: int,
                     width: int = 0, overlay: tuple[Path, int] | None = None) -> list[str]:
     scale = f"scale={width}:-2:flags=lanczos" if width else ""
@@ -192,7 +198,7 @@ def export_mp4_args(ffmpeg: str, src: Path, out: Path, start_ms: int, end_ms: in
     else:
         vf = ["-vf", scale] if scale else []
     return ([ffmpeg, "-hide_banner", "-loglevel", "error", "-y"] + _trim(start_ms, end_ms)
-            + ["-i", str(src)] + _overlay_input(overlay) + vf
+            + ["-i", str(src)] + _overlay_input(overlay) + vf + _overlay_end(start_ms, end_ms, overlay)
             + ["-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p",
                "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
                "-progress", "pipe:1", "-nostats", str(out)])
@@ -207,7 +213,8 @@ def export_gif_args(ffmpeg: str, src: Path, out: Path, start_ms: int, end_ms: in
     filters = (["-filter_complex", f"{_overlay_filter(overlay)},{graph}"] if overlay
                else ["-vf", graph])
     return ([ffmpeg, "-hide_banner", "-loglevel", "error", "-y"] + _trim(start_ms, end_ms)
-            + ["-i", str(src)] + _overlay_input(overlay) + filters + ["-loop", "0",
+            + ["-i", str(src)] + _overlay_input(overlay) + filters
+            + _overlay_end(start_ms, end_ms, overlay) + ["-loop", "0",
                "-progress", "pipe:1", "-nostats", str(out)])
 
 
