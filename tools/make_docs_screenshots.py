@@ -36,7 +36,7 @@ app = QApplication(sys.argv[:1])
 app.setApplicationName("ClipShot")
 app.setOrganizationName("ClipShot")
 
-from clipshot import capture, document, icons, inputs, media, recorder, scrolling, theme  # noqa: E402
+from clipshot import capture, document, icons, inputs, media, recorder, scrolling, theme, wintab  # noqa: E402
 from clipshot.editor import EditorWindow  # noqa: E402
 from clipshot.editor.window import StylePopup  # noqa: E402
 from clipshot.settings import Settings  # noqa: E402
@@ -44,6 +44,9 @@ from clipshot.settings_dialog import SettingsDialog  # noqa: E402
 
 # keep the editable layers and video thumbnails of the demo captures out of the real app data
 document.edits_dir = lambda: (TMP / "edits").mkdir(exist_ok=True) or TMP / "edits"
+# and this PC's tablet out of the pictures
+wintab.Reader.open = classmethod(lambda cls, hwnd: None)
+wintab.device_name = lambda: "Wacom tablet"
 _thumbs = TMP / "thumbs"
 _thumbs.mkdir()
 media.thumb_path = lambda video: _thumbs / f"{video.stem}.png"

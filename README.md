@@ -8,8 +8,9 @@ priority) and on Linux (set up for Rocky Linux 9 with KDE Plasma; see
 [License](#license).
 
 ClipShot used to be called ScreenSnap. On its first start it takes over ScreenSnap's settings,
-editable annotations, downloaded ffmpeg and captures folder, and replaces its "start when I sign
-in" entry. On Linux, give the keyboard shortcuts to ClipShot again (see below).
+editable annotations and downloaded ffmpeg, renames `Pictures\ScreenSnap` to `Pictures\ClipShot`
+(a folder you chose yourself stays as it is), and replaces its "start when I sign in" entry. On
+Linux, give the keyboard shortcuts to ClipShot again (see below).
 
 ## Run
 
@@ -96,10 +97,9 @@ Other controls:
   that draws a second colour around strokes, shapes and text, so they stand out on any
   background. Every tool remembers its settings, and the editor starts with the tool you used
   last.
-- **Pen tablets:** pressure works through Windows Ink. For a Wacom whose driver has Windows Ink
-  turned off, set **Settings › Pen tablet** to **Wintab**; ClipShot then reads the pressure
-  (and the eraser end) from the tablet driver directly. Settings shows whether a Wintab driver
-  was found.
+- **Pen tablets:** **Settings › Pen tablet** starts on **Wintab**: ClipShot reads the pressure
+  (and the eraser end) from the tablet driver directly, with Windows Ink on or off. Settings shows
+  whether a Wintab driver was found; without one, pressure comes through Windows Ink.
 - **The canvas grows:** an element that reaches past the edge makes the canvas larger
   (transparent) so it stays visible. A manual crop is kept until you change the cut element.
 - **Editing:** `Ctrl+Z` / `Ctrl+Y` undo and redo. `Ctrl+C` copies the image with all its

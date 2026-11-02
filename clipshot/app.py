@@ -440,6 +440,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     migrate.from_screensnap()          # the first start after the rename from ScreenSnap
+    migrate.captures_folder_to_clipshot()
     app = ClipShot(qapp)
     if cmd:
         # "editor" is what a second start asks of the running one; a first start follows Settings

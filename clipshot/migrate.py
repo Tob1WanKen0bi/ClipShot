@@ -50,6 +50,38 @@ def from_screensnap() -> None:
         _enable_autostart()
 
 
+def captures_folder_to_clipshot() -> None:
+    """Once, for anyone coming from ScreenSnap: Pictures/ScreenSnap becomes Pictures/ClipShot.
+    A folder chosen in Settings stays as it is. Annotations find their captures by content and
+    recordings have their notes beside them, so neither notices the move. If something holds a
+    file open, the next start tries again."""
+    new = QSettings("ClipShot", "ClipShot")
+    if new.value("renamed_from") != OLD or new.value("captures_renamed", False, type=bool):
+        return
+    settings = Settings()
+    if settings.save_dir == _old_captures_dir():
+        try:
+            _move_captures(_old_captures_dir(), _default_save_dir())
+        except OSError:
+            return
+        settings.save_dir = _default_save_dir()
+    new.setValue("captures_renamed", True)
+    new.sync()
+
+
+def _move_captures(old: Path, new: Path) -> None:
+    if not old.is_dir():
+        return
+    if not new.exists():
+        old.rename(new)
+        return
+    for f in old.iterdir():            # ClipShot's folder is there already: move in, overwrite nothing
+        if not (new / f.name).exists():
+            f.rename(new / f.name)
+    if not any(old.iterdir()):
+        old.rmdir()
+
+
 def _old_captures_dir() -> Path:
     return _default_save_dir().with_name(OLD)
 

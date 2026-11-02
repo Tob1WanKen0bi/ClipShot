@@ -103,8 +103,8 @@ class SettingsDialog(QDialog):
         self.tablet = None
         if media.IS_WIN:
             self.tablet = QComboBox()
-            self.tablet.addItem("Windows Ink (default)", "ink")
-            self.tablet.addItem("Wintab – for Wacom with Windows Ink turned off", "wintab")
+            self.tablet.addItem("Wintab (default)", "wintab")
+            self.tablet.addItem("Windows Ink", "ink")
             self.tablet.setCurrentIndex(max(0, self.tablet.findData(settings.tablet_input)))
             form.addRow("Pen tablet", self.tablet)
             self.tablet_note = QLabel()
@@ -159,8 +159,8 @@ class SettingsDialog(QDialog):
         name = wintab.device_name()
         self.tablet_note.setText(
             f"Wintab driver found: {name}. Pressure works with Windows Ink on or off."
-            if name else "No Wintab driver found. It comes with the tablet's driver (e.g. "
-            "Wacom); until then, keep Windows Ink on.")
+            if name else "No Wintab driver found, so pressure comes through Windows Ink. "
+            "Wintab comes with the tablet's driver (e.g. Wacom).")
 
     def _download_ffmpeg(self) -> None:
         ffmpeg_setup.install(self)

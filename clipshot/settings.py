@@ -148,11 +148,12 @@ class Settings:
 
     @property
     def tablet_input(self) -> str:
-        """How pen tablets are read on Windows: "ink" (Windows Ink, the default) or "wintab"
-        (also read pressure through the driver's Wintab interface, for Wacom tablets with
-        Windows Ink turned off; see wintab.py)."""
-        value = self._get("tablet_input", "ink")
-        return value if value in ("ink", "wintab") else "ink"
+        """How pen tablets are read: "wintab" (also read pressure through the driver's Wintab
+        interface, which works with Windows Ink on or off; see wintab.py) or "ink" (Windows Ink
+        alone). Wintab is the default on Windows; without a Wintab driver it changes nothing."""
+        default = "wintab" if sys.platform == "win32" else "ink"
+        value = self._get("tablet_input", default)
+        return value if value in ("ink", "wintab") else default
 
     @tablet_input.setter
     def tablet_input(self, value: str) -> None:
