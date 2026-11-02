@@ -144,6 +144,13 @@ class SettingsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
 
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        if media.IS_MAC:
+            # the window's height was worked out before the fields had grown, which leaves too
+            # little for the notes that wrap
+            self.resize(self.width(), self.layout().totalHeightForWidth(self.width()))
+
     def _browse(self) -> None:
         d = QFileDialog.getExistingDirectory(self, "Save captures to", self.folder.text())
         if d:

@@ -590,6 +590,9 @@ def test_settings():
     dlg.show()
     wait(500)
     dlg.grab().save(str(OUT / "settings.png"))
+    notes = [n for n in dlg.findChildren(QLabel) if n.wordWrap() and n.isVisible()]
+    cut = [n.text()[:30] for n in notes if n.height() < n.heightForWidth(n.width())]
+    ok(notes and not cut, f"no note is cut off ({len(notes)} notes, cut: {cut})")
     dlg.hk_capture.setKeySequence(QKeySequence("Ctrl+Alt+K"))
     dlg.accept()
     ok(settings_store.hotkey_capture == "Ctrl+Alt+K", f"a new hotkey is saved ({settings_store.hotkey_capture})")
@@ -701,12 +704,16 @@ def test_built_app():
         ok(inputs.log_file(newest).exists(), "with its notes")
         note(f"notes: {inputs.log_file(newest).read_text()[:300] if inputs.log_file(newest).exists() else None}")
 
+        # (macOS's own question from earlier is still on the screen, and counts as a window)
+        with_editor = len(mac.list_windows())
         press(0x0D, CMD_KEY)                  # ⌘W closes the editor; the app stays
         wait(1500)
-        ok(not mac.list_windows() and proc.poll() is None, f"closing the editor leaves the app running ({mac.list_windows()})")
+        ok(len(mac.list_windows()) == with_editor - 1, f"⌘W closes the editor ({with_editor} -> {len(mac.list_windows())} windows)")
+        ok(proc.poll() is None, "and the app keeps running")
+        screenshot("app_closed")
         subprocess.run(["open", str(app)], check=False)      # what clicking the Dock icon does
         wait(3000)
-        ok(mac.list_windows(), "and the Dock icon opens it again")
+        ok(len(mac.list_windows()) == with_editor, "and the Dock icon opens it again")
         screenshot("app_reopened")
 
         press(0x0C, CMD_KEY)                  # ⌘Q
