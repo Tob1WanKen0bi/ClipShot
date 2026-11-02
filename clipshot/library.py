@@ -79,7 +79,7 @@ class CaptureList(QListWidget):
         self.setFixedHeight(THUMB.height() + 34)
         self.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setFocusPolicy(Qt.NoFocus)     # keep keys (Ctrl+C, Del, tools) on the canvas
+        self.setFocusPolicy(Qt.ClickFocus)  # see keyPressEvent
         self.apply_style()
         self.itemClicked.connect(self._clicked)
         self.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -105,11 +105,14 @@ class CaptureList(QListWidget):
         self.setStyleSheet("")
         self.setStyleSheet(
             "QListWidget{border:none;border-top:1px solid palette(mid);"
-            "background:palette(base);}"
+            "background:palette(base);outline:0;}"
+            # Del means something else here than on the capture, so show where the keys go
+            "QListWidget:focus{border-top:1px solid palette(highlight);}"
             "QListWidget::item{border:2px solid transparent;border-radius:4px;padding:2px;}"
             "QListWidget::item:hover{border-color:palette(mid);}"
             "QListWidget::item:selected{border-color:palette(highlight);"
-            "background:transparent;}")
+            "background:transparent;}"
+            "QListWidget::item:selected:focus{background:palette(highlight);}")
 
     def folder(self) -> Path:
         f = self.settings.save_dir
@@ -253,6 +256,23 @@ class CaptureList(QListWidget):
                 return
 
     # ------------------------------------------------------------ actions
+    def keyPressEvent(self, e) -> None:
+        """With the focus here, Del and Ctrl+arrows act on the captures. Other keys (tools,
+        nudging) pass on up to the editor, which hands them to the open capture."""
+        mods = e.modifiers() & ~Qt.KeypadModifier
+        if e.key() == Qt.Key_Delete and not mods:
+            if not e.isAutoRepeat():             # holding Del shouldn't empty the folder
+                self._delete(self._selected_paths())
+        elif e.key() in (Qt.Key_Left, Qt.Key_Right) and mods == Qt.ControlModifier:
+            self._flip(1 if e.key() == Qt.Key_Right else -1)
+        else:
+            e.ignore()
+
+    def _flip(self, step: int) -> None:
+        row = self.currentRow() + step
+        if 0 <= row < self.count():
+            self.open_requested.emit(Path(self.item(row).data(PATH_ROLE)))
+
     def _clicked(self, item: QListWidgetItem) -> None:
         if not QApplication.keyboardModifiers() & (Qt.ControlModifier | Qt.ShiftModifier):
             self.open_requested.emit(Path(item.data(PATH_ROLE)))
@@ -299,14 +319,21 @@ class CaptureList(QListWidget):
                 QMessageBox.warning(self, "Rename", f"Could not rename {path.name}:\n{err}")
                 self.renamed.emit(target, path)
                 return
+            if media.is_video(path):
+                inputs.rename(path, target)
             self.refresh()
 
     def _delete(self, paths: list[Path]) -> None:
         self.deleted.emit(paths)                 # lets the editor release the file first
+        failed = []
         for p in paths:
-            if media.is_video(p):
-                inputs.forget(p)
-            else:
+            if not media.is_video(p):
                 document.forget_file(p)
-            QFile.moveToTrash(str(p))
+            if not QFile.moveToTrash(str(p)):
+                failed.append(p.name)
+            elif media.is_video(p):
+                inputs.trash(p)
         self.refresh()
+        if failed:
+            QMessageBox.warning(self, "ClipShot", "Could not move to the recycle bin:\n"
+                                + "\n".join(failed))

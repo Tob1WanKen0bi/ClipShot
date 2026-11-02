@@ -181,6 +181,7 @@ class ClipShot(QObject):
         ed.show()
         ed.raise_()
         ed.activateWindow()
+        ed.focus_capture()
 
     def show_editor(self) -> None:
         ed, new = self._get_editor()

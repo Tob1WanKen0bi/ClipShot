@@ -420,6 +420,22 @@ class EditorWindow(QMainWindow):
         if self.windowHandle() is not None:
             self.windowHandle().setFlags(self.windowFlags())
 
+    def focus_capture(self) -> None:
+        """Keys act on the open capture, not on the tray, where Del deletes files."""
+        self.stack.currentWidget().setFocus()
+
+    def keyPressEvent(self, e) -> None:
+        if self.tray.hasFocus() and self.mode == "image":
+            self.view.keyPressEvent(e)           # what the tray left: tools, nudging, ...
+        else:
+            super().keyPressEvent(e)
+
+    def keyReleaseEvent(self, e) -> None:
+        if self.tray.hasFocus() and self.mode == "image":
+            self.view.keyReleaseEvent(e)
+        else:
+            super().keyReleaseEvent(e)
+
     def apply_tablet_input(self) -> None:
         """Open or close the Wintab reader to match Settings › Pen tablet."""
         want = getattr(self.settings, "tablet_input", "ink") == "wintab"
@@ -889,14 +905,18 @@ class EditorWindow(QMainWindow):
         """Called just before the tray moves files to the recycle bin."""
         if self.path not in paths:
             return
-        # the open capture is going away: move on to the next one
+        # the open capture is going away: on to its neighbour, as in Explorer, so Del pressed
+        # again carries on from here instead of going back to the newest
         if self.mode == "video":
             self.video.unload()
+        listed = self.tray.paths()
+        kept_before = (sum(p not in paths for p in listed[:listed.index(self.path)])
+                       if self.path in listed else 0)
         self.undo.clear()
         self.path = None
-        rest = [p for p in self.tray.paths() if p not in paths]
+        rest = [p for p in listed if p not in paths]
         if rest:
-            self.open_path(rest[0])
+            self.open_path(rest[min(kept_before, len(rest) - 1)])
         else:
             self._show_empty()
 

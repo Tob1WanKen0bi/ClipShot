@@ -186,6 +186,7 @@ class VideoPage(QWidget):
         self._span: tuple[float, float] | None = None     # frame on screen, in ms
         self.inputs_log: inputs.Log | None = None
         self._overlay_dir: str | None = None
+        self.setFocusPolicy(Qt.ClickFocus)       # a click here takes the keys from the tray
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 16, 16, 10)
         lay.setSpacing(10)

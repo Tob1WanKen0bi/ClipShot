@@ -66,7 +66,9 @@ There is one editor window, as in Snagit:
   tool's colour and size; click it, or click the active tool again, to change them.
 - **Recent captures tray** along the bottom: every screenshot and recording in your save folder.
   Click one to switch to it; your edits to the current capture are saved first. Right-click to
-  copy, rename or delete it, or to insert it into the open capture.
+  copy, rename or delete it, or to insert it into the open capture. After a click in the tray,
+  `Del` moves the selected captures to the recycle bin and `Ctrl+←` / `Ctrl+→` open the newer or
+  older capture. Click the capture to give the keys back to it.
 
 Every capture stays editable: arrows, text, strokes and the rest come back as separate objects
 you can move, restyle or delete.
@@ -122,9 +124,10 @@ recording itself stays untouched, so you can export it again with different sett
 While recording, ClipShot notes which mouse buttons and keys you press, such as
 `Alt + Left Mouse`. Tick **Show mouse & keys** beside the trim buttons to show them on the video
 and include them in exports; untick it to leave them out. The recording itself never changes.
-Typed text counts too, so don't type passwords while recording. The list stays in ClipShot's
-data folder, not in the video, and goes when you delete the recording from the tray. Mouse
-buttons only count inside the recorded area.
+Typed text counts too, so don't type passwords while recording. The notes are a small file next
+to the video, with the same name ending in `.keys.json`. They aren't inside the MP4, so sharing
+the video doesn't share them. Renaming or deleting a recording from the tray takes its notes
+along; in Explorer, rename or move both files. Mouse buttons only count inside the recorded area.
 
 ### How captures stay editable
 

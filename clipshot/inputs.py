@@ -1,7 +1,7 @@
 """Mouse buttons and keys pressed during a recording, for the editor to show on the video.
 
-Nothing is burned in while recording. A thread polls what is held down, and the result is kept
-in the data folder, not next to the video, so it can be shown, hidden or exported later and an
+Nothing is burned in while recording. A thread polls what is held down, and the result goes in
+a file next to the video, not inside it, so it can be shown, hidden or exported later and an
 MP4 that gets shared never carries what was typed. Polling rather than a system-wide hook: a
 hook in Python would make every mouse move on the computer wait whenever Python is busy.
 """
@@ -12,12 +12,13 @@ import ctypes
 import hashlib
 import json
 import os
+import shutil
 import sys
 import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, QSize, QSizeF, Qt
+from PySide6.QtCore import QFile, QRectF, QSize, QSizeF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter
 
 from . import document
@@ -328,9 +329,13 @@ class Log:
         return listing, round(margin)
 
 
-def _log_file(video: Path) -> Path:
-    """Named after the start and end of the video's bytes, so it follows the video through
-    renames and moves. (All of it would take a while on a long recording.)"""
+def log_file(video: Path) -> Path:
+    """Next to the video, with the same name: Clip.mp4 has Clip.keys.json."""
+    return video.with_name(video.stem + ".keys.json")
+
+
+def _old_log_file(video: Path) -> Path:
+    """Where the first version kept it: the data folder, named after the video's bytes."""
     digest = hashlib.sha1(str(video.stat().st_size).encode())
     with open(video, "rb") as f:
         digest.update(f.read(1 << 20))
@@ -340,23 +345,31 @@ def _log_file(video: Path) -> Path:
 
 
 def save(video: Path, size: tuple[int, int], events: list) -> None:
-    target = _log_file(video)
+    target = log_file(video)
     tmp = target.with_suffix(".tmp")
     tmp.write_text(json.dumps({"version": 1, "size": size, "events": events}), encoding="utf-8")
     os.replace(tmp, target)
 
 
 def load(video: Path) -> Log | None:
+    target = log_file(video)
     try:
-        data = json.loads(_log_file(video).read_text(encoding="utf-8"))
+        if not target.exists() and _old_log_file(video).exists():
+            shutil.move(_old_log_file(video), target)
+        data = json.loads(target.read_text(encoding="utf-8"))
         return Log(tuple(data["size"]), data["events"])
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
-def forget(video: Path) -> None:
-    """A deleted recording's keys shouldn't stay behind in the data folder."""
+def rename(video: Path, new_video: Path) -> None:
     try:
-        _log_file(video).unlink(missing_ok=True)
+        os.replace(log_file(video), log_file(new_video))
     except OSError:
-        pass
+        pass                       # most often: there is none
+
+
+def trash(video: Path) -> None:
+    """Into the recycle bin with its video, so restoring the video can bring it back too."""
+    if log_file(video).exists():
+        QFile.moveToTrash(str(log_file(video)))
