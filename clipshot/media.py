@@ -13,12 +13,16 @@ from pathlib import Path
 from PySide6.QtCore import QStandardPaths
 
 IS_WIN = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
 NO_WINDOW = 0x08000000 if IS_WIN else 0      # CREATE_NO_WINDOW: no console flash
 VIDEO_SUFFIXES = (".mp4", ".gif")      # GIFs open in the same player as recordings
 INSTALL_HINT = ("ClipShot uses ffmpeg to record and export videos, but could not find it.\n\n"
                 + ("Let ClipShot download it, or install it yourself with:\n"
                    "    winget install Gyan.FFmpeg\nand try again, or set its path in Settings."
                    if IS_WIN else
+                   "Let ClipShot download it, or install it yourself with:\n"
+                   "    brew install ffmpeg\nand try again, or set its path in Settings."
+                   if IS_MAC else
                    "Someone with admin rights can install it with the package manager. On "
                    "Rocky Linux 9 it comes from RPM Fusion; run ./install-linux.sh to see the "
                    "commands."))
@@ -38,6 +42,11 @@ def find_ffmpeg(configured: str = "") -> str | None:
 
 def _installed_ffmpeg() -> str | None:
     found = shutil.which("ffmpeg")
+    if not found and IS_MAC:
+        # an app started from the Finder doesn't get the PATH of a Terminal
+        for d in ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"):
+            if os.access(f"{d}/ffmpeg", os.X_OK):
+                return f"{d}/ffmpeg"
     if found or not IS_WIN:
         return found
     # an installer's PATH change only reaches programs started after it, so look
@@ -96,6 +105,14 @@ def list_microphones(ffmpeg: str | None) -> list[str]:
         except (OSError, subprocess.SubprocessError):
             return []
         return re.findall(r'"([^"]+)"\s+\(audio\)', r.stderr)
+    if IS_MAC:
+        try:
+            r = subprocess.run([ffmpeg, "-hide_banner", "-f", "avfoundation", "-list_devices", "true",
+                                "-i", ""], capture_output=True, text=True, timeout=10,
+                               encoding="utf-8", errors="replace")
+        except (OSError, subprocess.SubprocessError):
+            return []
+        return re.findall(r"\] \[\d+\] (.+)", r.stderr.partition("audio devices:")[2])
     if shutil.which("pactl"):
         try:
             r = subprocess.run(["pactl", "list", "short", "sources"], capture_output=True,
@@ -108,8 +125,9 @@ def list_microphones(ffmpeg: str | None) -> list[str]:
 
 
 def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
-                mic: str | None = None, fps: int = 30) -> list[str]:
-    """Screen area in physical desktop pixels -> ffmpeg command line.
+                mic: str | None = None, fps: int = 30, screen: int = 0) -> list[str]:
+    """Screen area in physical desktop pixels -> ffmpeg command line. On macOS, in pixels of
+    display number `screen`: its grabber takes one whole display, and the area is cut from it.
 
     The recording is the high-quality master; exports re-encode it smaller.
     """
@@ -122,6 +140,12 @@ def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
         if mic:
             args += ["-thread_queue_size", "512", "-f", "dshow", "-audio_buffer_size", "50",
                      "-i", f"audio={mic}"]
+    elif IS_MAC:
+        # the name is matched by its start, and a colon would end it: the rest doesn't matter
+        audio = f":{mic.split(':')[0]}" if mic else ""
+        args += ["-thread_queue_size", "512", "-f", "avfoundation", "-framerate", str(fps),
+                 "-capture_cursor", "1", "-pixel_format", "uyvy422",
+                 "-i", f"Capture screen {screen}{audio}", "-vf", f"crop={w}:{h}:{x}:{y}"]
     else:
         display = os.environ.get("DISPLAY", ":0")
         args += ["-thread_queue_size", "512", "-f", "x11grab", "-framerate", str(fps),

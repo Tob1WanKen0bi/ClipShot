@@ -21,7 +21,7 @@ from pathlib import Path
 from PySide6.QtCore import QFile, QRectF, QSize, QSizeF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter
 
-from . import document
+from . import document, platform_mac
 
 IS_WIN = sys.platform == "win32"
 POLL_SECONDS = 1 / 60
@@ -29,7 +29,7 @@ MIN_SHOW_MS = 600        # a click lasts a tenth of a second: too short to read 
 STOP_TAIL_MS = 500       # what stopped the recording (a click on Stop, a hotkey) isn't content
 LEFT, MIDDLE, RIGHT = "Left Mouse", "Middle Mouse", "Right Mouse"
 MOUSE = (LEFT, MIDDLE, RIGHT)
-MODIFIERS = ("Ctrl", "Alt", "AltGr", "Shift", "Win", "Meta")
+MODIFIERS = ("Ctrl", "Alt", "AltGr", "Option", "Shift", "Win", "Meta", "Cmd")
 BADGE_COLOR = "#1c1c1c"
 
 if IS_WIN:
@@ -157,7 +157,44 @@ class _X11Reader:
         self.x.XCloseDisplay(self.display)
 
 
-def _reader() -> _WinReader | _X11Reader:
+class _MacReader:
+    """CoreGraphics answers for the whole desktop without a permission to watch the keyboard.
+    A password field hides its keys from this, which is as it should be."""
+    BUTTONS = ((0, LEFT), (2, MIDDLE), (1, RIGHT))
+    NAMES = {
+        0x24: "Enter", 0x30: "Tab", 0x31: "Space", 0x33: "Backspace", 0x35: "Esc", 0x36: "Cmd",
+        0x37: "Cmd", 0x38: "Shift", 0x39: "Caps Lock", 0x3A: "Option", 0x3B: "Ctrl", 0x3C: "Shift",
+        0x3D: "Option", 0x3E: "Ctrl", 0x3F: "Fn", 0x41: "Num .", 0x43: "Num *", 0x45: "Num +",
+        0x4B: "Num /", 0x4C: "Num Enter", 0x4E: "Num -", 0x51: "Num =", 0x52: "Num 0", 0x53: "Num 1",
+        0x54: "Num 2", 0x55: "Num 3", 0x56: "Num 4", 0x57: "Num 5", 0x58: "Num 6", 0x59: "Num 7",
+        0x5B: "Num 8", 0x5C: "Num 9", 0x72: "Help", 0x73: "Home", 0x74: "PgUp", 0x75: "Del",
+        0x77: "End", 0x79: "PgDn", 0x7B: "←", 0x7C: "→", 0x7D: "↓", 0x7E: "↑",
+        **{code: name for name, code in platform_mac.QT_KEYS.items() if name[0] == "F" and name[1:].isdigit()},
+    }
+    layout: dict[int, tuple[str, str]] = {}      # read on the main thread: see Tracker
+
+    def __init__(self) -> None:
+        self.keys = {code: chars[0].upper() for code, chars in self.layout.items()}
+        self.keys.update(self.NAMES)
+        self.held: set[str] = set()
+        self.scanned = 0.0
+
+    def read(self) -> tuple[set[str], set[str], tuple[int, int]]:
+        # asking for every key costs a call to the window server each: only when something happened
+        now = time.monotonic()
+        if platform_mac.seconds_since_input() <= now - self.scanned + 0.05:
+            self.scanned = now
+            self.held = {name for code, name in self.keys.items() if platform_mac.key_down(code)}
+        return ({name for button, name in self.BUTTONS if platform_mac.button_down(button)},
+                set(self.held), platform_mac.cursor_position())
+
+    def close(self) -> None:
+        pass
+
+
+def _reader() -> _WinReader | _MacReader | _X11Reader:
+    if platform_mac.IS_MAC:
+        return _MacReader()
     return _WinReader() if IS_WIN else _X11Reader()
 
 
@@ -168,9 +205,11 @@ class Tracker(threading.Thread):
 
     def __init__(self, area: tuple[int, int, int, int]) -> None:
         super().__init__(daemon=True, name="inputs")
-        self.area = area        # x, y, width, height in physical desktop pixels
+        self.area = area        # x, y, width, height in physical desktop pixels (macOS: points)
         self.events: list[tuple[float, list[str]]] = []
         self._done = threading.Event()
+        if platform_mac.IS_MAC:
+            _MacReader.layout = platform_mac.key_chars()
 
     def finish(self) -> None:
         self._done.set()

@@ -1,6 +1,8 @@
-"""Persistent user settings (registry on Windows, ini file on Linux)."""
+"""Persistent user settings (registry on Windows, plist on macOS, ini file on Linux)."""
 from __future__ import annotations
 
+import plistlib
+import shlex
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -8,6 +10,7 @@ from pathlib import Path
 from PySide6.QtCore import QRect, QSettings, QStandardPaths
 
 RUN_KEY = r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run"
+MAC_AGENT = "io.github.tob1wanken0bi.clipshot"
 DEFAULT_PATTERN = "ClipShot_%Y-%m-%d_%H-%M-%S"
 OLD_DEFAULT_PATTERN = "Snap_%Y-%m-%d_%H-%M-%S"
 
@@ -26,9 +29,13 @@ class Settings:
     def _get(self, key: str, default, typ=str):
         return self._s.value(key, default, type=typ)
 
-    def _hotkey(self, key: str, default: str) -> str:
+    def _hotkey(self, key: str, default: str, mac: str) -> str:
         # Linux has no global hotkey API: shortcuts are set in the desktop (KDE System
-        # Settings › Shortcuts) for the menu entry's actions, so none are shown here
+        # Settings › Shortcuts) for the menu entry's actions, so none are shown here.
+        # A Mac has no Print key. In Qt there, "Ctrl" means Command: these are ⌘⇧1, 2, 7 and 8,
+        # around the 3 to 6 macOS uses for its own screenshots.
+        if sys.platform == "darwin":
+            return self._get(key, mac)
         return self._get(key, default) if sys.platform == "win32" else ""
 
     def _set(self, key: str, value) -> None:
@@ -114,7 +121,7 @@ class Settings:
 
     @property
     def hotkey_video(self) -> str:
-        return self._hotkey("hotkey_video", "Shift+Print")
+        return self._hotkey("hotkey_video", "Shift+Print", "Ctrl+Shift+8")
 
     @hotkey_video.setter
     def hotkey_video(self, value: str) -> None:
@@ -169,7 +176,7 @@ class Settings:
 
     @property
     def hotkey_capture(self) -> str:
-        return self._hotkey("hotkey_capture", "Print")
+        return self._hotkey("hotkey_capture", "Print", "Ctrl+Shift+1")
 
     @hotkey_capture.setter
     def hotkey_capture(self, value: str) -> None:
@@ -177,7 +184,7 @@ class Settings:
 
     @property
     def hotkey_scroll(self) -> str:
-        return self._hotkey("hotkey_scroll", "Ctrl+Print")
+        return self._hotkey("hotkey_scroll", "Ctrl+Print", "Ctrl+Shift+7")
 
     @hotkey_scroll.setter
     def hotkey_scroll(self, value: str) -> None:
@@ -185,7 +192,7 @@ class Settings:
 
     @property
     def hotkey_previous(self) -> str:
-        return self._hotkey("hotkey_previous", "Ctrl+Shift+Print")
+        return self._hotkey("hotkey_previous", "Ctrl+Shift+Print", "Ctrl+Shift+2")
 
     @hotkey_previous.setter
     def hotkey_previous(self, value: str) -> None:
@@ -291,6 +298,8 @@ class Settings:
     def start_with_os(self) -> bool:
         if sys.platform == "win32":
             return QSettings(RUN_KEY, QSettings.NativeFormat).contains("ClipShot")
+        if sys.platform == "darwin":
+            return _mac_autostart_file().exists()
         return _linux_autostart_file().exists()
 
     @start_with_os.setter
@@ -303,6 +312,15 @@ class Settings:
             else:
                 run.remove("ClipShot")
             run.sync()
+        elif sys.platform == "darwin":
+            f = _mac_autostart_file()
+            if enabled:
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_bytes(plistlib.dumps({
+                    "Label": MAC_AGENT, "RunAtLoad": True, "ProcessType": "Interactive",
+                    "ProgramArguments": shlex.split(cmd) + ["--background"]}))
+            elif f.exists():
+                f.unlink()
         else:
             f = _linux_autostart_file()
             if enabled:
@@ -311,6 +329,10 @@ class Settings:
                              f"Exec={cmd} --background\nX-GNOME-Autostart-enabled=true\n")
             elif f.exists():
                 f.unlink()
+
+
+def _mac_autostart_file() -> Path:
+    return Path.home() / "Library" / "LaunchAgents" / f"{MAC_AGENT}.plist"
 
 
 def _linux_autostart_file() -> Path:

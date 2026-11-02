@@ -9,6 +9,14 @@ from PySide6.QtWidgets import QApplication
 
 THEMES = {"system": "Same as Windows" if sys.platform == "win32" else "Same as system",
           "light": "Light", "dark": "Dark"}
+IS_MAC = sys.platform == "darwin"
+UI_FONT = "Helvetica Neue" if IS_MAC else "Segoe UI"
+
+
+def pt(size: int) -> int:
+    """A font size chosen on Windows. A point is 1/72 inch on a Mac but 1/96 on Windows, so the
+    same number would come out a quarter smaller."""
+    return round(size * 96 / 72) if IS_MAC else size
 
 
 def is_dark() -> bool:

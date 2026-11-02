@@ -1,5 +1,8 @@
-"""Writes assets/clipshot.ico (used for the .exe) and .png from the built-in app icon."""
+"""Writes assets/clipshot.ico (used for the .exe), .png and, on a Mac, .icns (used for the .app)
+from the built-in app icon."""
+import shutil
 import struct
+import subprocess
 import sys
 from pathlib import Path
 
@@ -33,8 +36,20 @@ def write_ico(path: Path) -> None:
     path.write_bytes(struct.pack("<HHH", 0, 1, len(images)) + entries + b"".join(images))
 
 
+def write_icns(path: Path) -> None:
+    folder = path.with_suffix(".iconset")
+    folder.mkdir(exist_ok=True)
+    for size in (16, 32, 128, 256, 512):
+        app_icon_image(size).save(str(folder / f"icon_{size}x{size}.png"), "PNG")
+        app_icon_image(size * 2).save(str(folder / f"icon_{size}x{size}@2x.png"), "PNG")
+    subprocess.run(["iconutil", "-c", "icns", "-o", str(path), str(folder)], check=True)
+    shutil.rmtree(folder)
+
+
 out = ROOT / "assets" / "clipshot.ico"
 out.parent.mkdir(exist_ok=True)
 write_ico(out)
 app_icon_image(256).save(str(out.with_suffix(".png")), "PNG")
+if sys.platform == "darwin":
+    write_icns(out.with_suffix(".icns"))
 print(out)

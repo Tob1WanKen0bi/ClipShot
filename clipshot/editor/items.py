@@ -15,7 +15,9 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QImage, QPainter, QPainterPath
                            QTextOption, QTransform)
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsPathItem, QGraphicsTextItem
 
-FONT_FAMILY = "Segoe UI"
+from ..theme import UI_FONT
+
+FONT_FAMILY = UI_FONT
 HIGHLIGHTER_ALPHA = 110
 # kinds that can get a second colour around them, so they stand out on any background
 OUTLINE_KINDS = {"pen", "arrow", "line", "rect", "ellipse", "text", "callout", "step"}

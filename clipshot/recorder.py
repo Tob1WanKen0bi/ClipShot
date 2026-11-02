@@ -2,7 +2,7 @@
 
 ffmpeg writes the recording straight to the save folder as MP4. Stopping sends it "q" so
 it finishes the file properly. The frame and the bar are excluded from screen capture on
-Windows, so they never show up in the video.
+Windows and macOS, so they never show up in the video.
 """
 from __future__ import annotations
 
@@ -13,8 +13,9 @@ from PySide6.QtCore import QElapsedTimer, QObject, QProcess, QRect, Qt, QTimer, 
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QWidget
 
-from . import inputs, media, platform_win
-from .capture import BAR_WINDOW, ScreenShot, shape_as_frame
+from . import inputs, media, platform_mac
+from .capture import BAR_WINDOW, ScreenShot, exclude_from_capture, shape_as_frame
+from .theme import UI_FONT, pt
 
 READY, RECORDING, STOPPING = "ready", "recording", "stopping"
 
@@ -27,6 +28,7 @@ class _Frame(QWidget):
                          | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_MacAlwaysShowToolWindow)
         self.setGeometry(rect.adjusted(-4, -4, 4, 4))
         shape_as_frame(self, 4)
         self.recording = False
@@ -49,7 +51,7 @@ class _Bar(QWidget):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | BAR_WINDOW)
         self.setWindowTitle("ClipShot – recording")
         self.setStyleSheet(
-            "QWidget{background:#202020;color:white;font:10pt 'Segoe UI';}"
+            f"QWidget{{background:#202020;color:white;font:{pt(10)}pt '{UI_FONT}';}}"
             "QPushButton{background:#3a3a3a;border:none;padding:6px 14px;border-radius:4px;}"
             "QPushButton:hover{background:#505050;}"
             "QPushButton#rec{background:#c42b1c;font-weight:600;}"
@@ -64,7 +66,7 @@ class _Bar(QWidget):
         self.size_label = QLabel(f"{session.w} × {session.h}")
         self.size_label.setStyleSheet("color:#bbb;")
         self.time = QLabel("00:00")
-        self.time.setStyleSheet("font:600 11pt 'Segoe UI';")
+        self.time.setStyleSheet(f"font:600 {pt(11)}pt '{UI_FONT}';")
         self.time.setMinimumWidth(52)
         self.time.hide()
         self.mic = QCheckBox("Microphone")
@@ -125,6 +127,7 @@ class RecordSession(QObject):
         # H.264 needs even sizes
         self.w, self.h = max(2, (x2 - x1) // 2 * 2), max(2, (y2 - y1) // 2 * 2)
         self.x, self.y = shot.phys_origin.x() + x1, shot.phys_origin.y() + y1
+        self.screen_x, self.screen_y = x1, y1
         self.shot = shot
         self.global_rect = local_rect.translated(shot.geo.topLeft())
         self.state = READY
@@ -148,8 +151,10 @@ class RecordSession(QObject):
         self.bar.show()
         self.bar.activateWindow()
         self.bar.rec.setFocus()
-        platform_win.exclude_from_capture(self.frame)
-        platform_win.exclude_from_capture(self.bar)
+        exclude_from_capture(self.frame)
+        exclude_from_capture(self.bar)
+        platform_mac.keep_in_every_space(self.frame)
+        platform_mac.keep_in_every_space(self.bar)
 
     def _place_bar(self) -> None:
         geo = self.shot.live_screen().geometry()
@@ -178,9 +183,18 @@ class RecordSession(QObject):
     def begin(self) -> None:
         self.settings.record_mic = self.bar.mic.isChecked()
         self.out = self.settings.new_capture_path(".mp4")
-        args = media.record_args(self.ffmpeg, self.x, self.y, self.w, self.h, self.out,
-                                 mic=self._mic())
-        self.tracker = inputs.Tracker((self.x, self.y, self.w, self.h))
+        if media.IS_MAC:
+            # one display, in its own pixels; the mouse is reported in points
+            args = media.record_args(self.ffmpeg, self.screen_x, self.screen_y, self.w, self.h,
+                                     self.out, mic=self._mic(),
+                                     screen=platform_mac.display_index(self.shot.geo))
+            r = self.global_rect
+            area = (r.x(), r.y(), r.width(), r.height())
+        else:
+            args = media.record_args(self.ffmpeg, self.x, self.y, self.w, self.h, self.out,
+                                     mic=self._mic())
+            area = (self.x, self.y, self.w, self.h)
+        self.tracker = inputs.Tracker(area)
         self.tracker.start()
         self._launched = time.time()
         self.proc = QProcess(self)
@@ -239,7 +253,11 @@ class RecordSession(QObject):
     def _read_err(self) -> None:
         self._stderr += bytes(self.proc.readAllStandardError())
         if self._first_frame is None:
-            self._first_frame = media.first_frame_time(self._stderr)
+            found = media.first_frame_time(self._stderr)
+            if found is not None:
+                # macOS's grabber doesn't count from the wall clock. It reports the time just
+                # after it has its first frames, so now is the closest there is.
+                self._first_frame = found if abs(found - time.time()) < 60 else time.time()
         self._stderr = self._stderr[-4000:]
 
     def _errors(self) -> str:

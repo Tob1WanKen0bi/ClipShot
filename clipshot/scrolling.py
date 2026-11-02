@@ -1,7 +1,7 @@
 """Scrolling capture: repeatedly grabs a screen area while it scrolls, and stitches
 the frames into one tall image.
 
-On Windows the area is scrolled automatically with synthetic mouse-wheel input.
+On Windows and macOS the area is scrolled automatically with synthetic mouse-wheel input.
 Elsewhere (or with auto-scroll off) the user scrolls and the frames are picked up.
 """
 from __future__ import annotations
@@ -15,8 +15,9 @@ from PySide6.QtCore import QObject, QPoint, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QPushButton, QWidget)
 
-from . import platform_win
-from .capture import BAR_WINDOW, ScreenShot, grab_screen, shape_as_frame
+from . import platform_mac, platform_win
+from .capture import BAR_WINDOW, ScreenShot, exclude_from_capture, grab_screen, shape_as_frame
+from .theme import UI_FONT, pt
 
 MAX_HEIGHT = 40000
 
@@ -83,6 +84,7 @@ class _Frame(QWidget):
                          | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_MacAlwaysShowToolWindow)
         self.setGeometry(rect.adjusted(-4, -4, 4, 4))
         shape_as_frame(self, 4)
 
@@ -97,7 +99,7 @@ class _Toolbar(QWidget):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | BAR_WINDOW)
         self.setWindowTitle("ClipShot – scrolling capture")
         self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setStyleSheet("QWidget{background:#202020;color:white;font:10pt 'Segoe UI';}"
+        self.setStyleSheet(f"QWidget{{background:#202020;color:white;font:{pt(10)}pt '{UI_FONT}';}}"
                            "QPushButton{background:#3a3a3a;border:none;padding:6px 14px;"
                            "border-radius:4px;} QPushButton:hover{background:#505050;}"
                            "QPushButton#done{background:#0067c0;}")
@@ -107,6 +109,9 @@ class _Toolbar(QWidget):
         self.auto = QCheckBox("Auto-scroll")
         self.auto.setChecked(auto)
         self.auto.setEnabled(ctrl.can_auto_scroll)
+        if platform_mac.IS_MAC and not ctrl.can_auto_scroll:
+            self.auto.setToolTip("Scroll by hand, or allow ClipShot in System Settings › Privacy & "
+                                 "Security › Accessibility and start ClipShot again")
         done = QPushButton("Done")
         done.setObjectName("done")
         cancel = QPushButton("Cancel")
@@ -137,7 +142,10 @@ class ScrollCapture(QObject):
         center = local_rect.center()
         self.phys_center = QPoint(shot.phys_origin.x() + round(center.x() * self.dpr),
                                   shot.phys_origin.y() + round(center.y() * self.dpr))
-        self.can_auto_scroll = platform_win.IS_WIN or bool(shutil.which("xdotool"))
+        self.can_auto_scroll = (platform_win.IS_WIN or platform_mac.can_post_events()
+                                or bool(shutil.which("xdotool")))
+        if platform_mac.IS_MAC and auto_scroll and not self.can_auto_scroll:
+            platform_mac.ask_for_accessibility()
         self.pieces: list[QImage] = []
         self.footer = -1
         self.total = 0
@@ -157,8 +165,10 @@ class ScrollCapture(QObject):
         self.toolbar.adjustSize()
         self._place_toolbar()
         self.toolbar.show()
-        platform_win.exclude_from_capture(self.frame)
-        platform_win.exclude_from_capture(self.toolbar)
+        exclude_from_capture(self.frame)
+        exclude_from_capture(self.toolbar)
+        platform_mac.keep_in_every_space(self.frame)
+        platform_mac.keep_in_every_space(self.toolbar)
         QTimer.singleShot(120, lambda: self.timer.start(330))
 
     def _place_toolbar(self) -> None:
@@ -179,6 +189,9 @@ class ScrollCapture(QObject):
     def _scroll(self) -> None:
         if platform_win.IS_WIN:
             platform_win.scroll_wheel_at(self.phys_center.x(), self.phys_center.y(), -self.notches)
+        elif platform_mac.IS_MAC:
+            c = self.global_rect.center()
+            platform_mac.scroll_wheel_at(c.x(), c.y(), -self.notches)
         elif shutil.which("xdotool"):
             c = self.global_rect.center()
             subprocess.run(["xdotool", "mousemove", str(c.x()), str(c.y())], check=False)

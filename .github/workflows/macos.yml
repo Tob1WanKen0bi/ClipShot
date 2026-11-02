@@ -1,0 +1,47 @@
+# Builds and tests ClipShot on GitHub's Mac machines. Mac minutes use up a private repository's
+# free allowance quickly, so it only runs on the macos branch, or when started by hand.
+name: macOS
+
+on:
+  push:
+    branches: [macos]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build the app and the disk image
+        run: bash build-mac.sh
+
+      - name: Test on this Mac
+        run: .venv-mac/bin/python tests/test_macos.py
+        timeout-minutes: 8
+
+      - name: Upload the disk image
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipShot-macOS
+          path: dist/*.dmg
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload what the tests saw
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output
+          path: tests/out/
+          if-no-files-found: warn
+          retention-days: 7

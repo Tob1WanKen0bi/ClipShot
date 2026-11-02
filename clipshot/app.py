@@ -6,12 +6,12 @@ import getpass
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QImage
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMenu, QMenuBar, QMessageBox, QSystemTrayIcon
 
-from . import document, ffmpeg_setup, icons, media, migrate, platform_win, theme
+from . import document, ffmpeg_setup, icons, media, migrate, platform_mac, platform_win, theme
 from .capture import CaptureSession, Countdown, capture_area, is_wayland
 from .editor import EditorWindow
 from .recorder import RecordSession
@@ -40,6 +40,11 @@ class ClipShot(QObject):
         self._editor_hidden = False
 
         self._build_tray()
+        if platform_mac.IS_MAC:
+            self._build_menu_bar()
+            self._starting = True
+            QTimer.singleShot(2000, lambda: setattr(self, "_starting", False))
+            qapp.applicationStateChanged.connect(self._on_app_state)
         self.hotkey_pressed.connect(self._on_hotkey)
         self.register_hotkeys()
 
@@ -76,6 +81,35 @@ class ClipShot(QObject):
         self._update_tray_labels()
         self.tray.show()
 
+    def _build_menu_bar(self) -> None:
+        """Every Mac app has one, also with no window open. Qt moves the two with a role into
+        the ClipShot menu, and this is what ⌘Q and ⌘, then do."""
+        self._menu_bar = QMenuBar()
+        file = self._menu_bar.addMenu("File")
+        for act in (self._act_capture, self._act_previous, self._act_scroll, self._act_video):
+            file.addAction(act)
+        file.addSeparator()
+        file.addAction("Open editor", self.show_editor)
+        settings = file.addAction("Settings…", self.show_settings)
+        settings.setMenuRole(QAction.PreferencesRole)
+        settings.setShortcut("Ctrl+,")
+        quit_app = file.addAction("Quit ClipShot", self.quit)
+        quit_app.setMenuRole(QAction.QuitRole)
+
+    def _on_app_state(self, state) -> None:
+        """Clicking the Dock icon when no window is open: Qt reports it as the app becoming
+        active, even if it already was."""
+        if state != Qt.ApplicationActive or self._starting or self._busy():
+            return
+        if not any(w.isVisible() for w in QApplication.topLevelWidgets()):
+            self.show_editor()
+
+    def _give_back_focus(self) -> None:
+        """A capture overlay had to take the focus from the app you were in. Nothing's left of
+        ClipShot to look at, so it goes back there."""
+        if not any(w.isVisible() for w in QApplication.topLevelWidgets()):
+            platform_mac.give_back_focus()
+
     def _update_tray_labels(self) -> None:
         s = self.settings
         recording = self._recorder is not None
@@ -88,6 +122,8 @@ class ClipShot(QObject):
             act.setText(f"{label}\t{key}" if key else label)
 
     def _tray_activated(self, reason) -> None:
+        if platform_mac.IS_MAC:
+            return                 # a click opens the menu there, whatever else it does
         if reason == QSystemTrayIcon.Trigger:
             if self._recorder is not None:
                 self._recorder.stop()
@@ -101,13 +137,14 @@ class ClipShot(QObject):
         if self._hotkeys is not None:
             self._hotkeys.stop()
             self._hotkeys = None
-        if not platform_win.IS_WIN:
+        if not platform_win.IS_WIN and not platform_mac.IS_MAC:
             return      # Linux: bind a desktop shortcut to `clipshot --capture`
         bindings = {HOTKEY_CAPTURE: self.settings.hotkey_capture,
                     HOTKEY_SCROLL: self.settings.hotkey_scroll,
                     HOTKEY_VIDEO: self.settings.hotkey_video,
                     HOTKEY_PREVIOUS: self.settings.hotkey_previous}
-        self._hotkeys = platform_win.HotkeyThread(bindings, self.hotkey_pressed.emit)
+        listen = platform_mac.Hotkeys if platform_mac.IS_MAC else platform_win.HotkeyThread
+        self._hotkeys = listen(bindings, self.hotkey_pressed.emit)
         failed = self._hotkeys.start_and_wait()
         if failed:
             msg = (f"Could not register hotkey {', '.join(failed)} – another program is using it.")
@@ -155,9 +192,13 @@ class ClipShot(QObject):
         key = self.settings.hotkey_capture
         how = (f"Press {key} to capture; double-click the icon to open the editor." if key else
                "Click the icon to capture; double-click it to open the editor.")
+        where = "tray"
+        if platform_mac.IS_MAC:
+            where = "menu bar"
+            how = (f"Press {platform_mac.key_text(key)} to capture, or " if key else "") + "click the icon."
         # sooner than a hotkey warning, which then replaces this notice
         QTimer.singleShot(500, lambda: self.tray.showMessage(
-            "ClipShot", f"Running in the tray. {how}", QSystemTrayIcon.Information, 5000))
+            "ClipShot", f"Running in the {where}. {how}", QSystemTrayIcon.Information, 5000))
 
     # ------------------------------------------------------------ windows
     def _get_editor(self) -> tuple[EditorWindow, bool]:
@@ -245,6 +286,9 @@ class ClipShot(QObject):
             return
         if self._busy():
             return
+        if not platform_mac.has_screen_access():
+            self._ask_for_screen_access()
+            return
         if mode == "video" and not self._can_record():
             return
         if mode == "scroll" and is_wayland():
@@ -259,6 +303,21 @@ class ClipShot(QObject):
             ed.hide()
         # give the window manager a moment to remove our window from the screen
         QTimer.singleShot(250 if self._editor_hidden else 30, lambda: self._begin(mode))
+
+    def _ask_for_screen_access(self) -> None:
+        platform_mac.request_screen_access()
+        box = QMessageBox(self._visible_editor())
+        box.setWindowTitle("ClipShot")
+        box.setIcon(QMessageBox.Information)
+        box.setText("ClipShot needs your permission to see the screen.")
+        box.setInformativeText("In System Settings, turn on ClipShot under Privacy & Security › "
+                               "Screen & System Audio Recording, then quit and reopen ClipShot.")
+        open_settings = box.addButton("Open System Settings", QMessageBox.AcceptRole)
+        box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(open_settings)
+        box.exec()
+        if box.clickedButton() is open_settings:
+            platform_mac.open_privacy_settings("ScreenCapture")
 
     def _can_record(self) -> bool:
         if is_wayland():
@@ -315,6 +374,7 @@ class ClipShot(QObject):
         self._countdown = None
         self._update_tray_labels()
         self._restore_editor()
+        self._give_back_focus()
 
     def _on_scroll_region(self, shot, rect) -> None:
         self._session = None
@@ -369,6 +429,7 @@ class ClipShot(QObject):
             self._open_editor(doc or document.from_image(img))
         else:
             self._restore_editor()
+            self._give_back_focus()
             if self.editor is not None:
                 self.editor.tray.refresh()
             if path is not None:

@@ -9,6 +9,8 @@ system-wide, so no admin rights are needed.
 - Linux (x86-64 and ARM64): BtbN's static build from GitHub (also linked from ffmpeg.org),
   which has what recording needs (x11grab, PulseAudio, H.264) and runs on glibc 2.28+,
   e.g. Rocky Linux 8 and 9.
+- macOS (Apple Silicon and Intel): Martin Riedl's signed static build (linked from ffmpeg.org).
+  Its "latest" links don't cover this file, so the newest release is read from its page.
 """
 from __future__ import annotations
 
@@ -34,10 +36,16 @@ WIN_URL = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
 LINUX_URL = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
 LINUX_BUILD = {"x86_64": "linux64", "amd64": "linux64", "aarch64": "linuxarm64",
                "arm64": "linuxarm64"}.get(platform.machine().lower())
+MAC_SITE = "https://ffmpeg.martin-riedl.de"
+MAC_ARCH = {"arm64": "arm64", "x86_64": "amd64"}.get(platform.machine().lower())
 if media.IS_WIN:
     CHECKSUM_URL = WIN_URL + ".sha256"
     SOURCE, SIZE_HINT = "gyan.dev", "about 115 MB"
     SELF_INSTALL = "You can also install it yourself with:  winget install Gyan.FFmpeg"
+elif media.IS_MAC:
+    CHECKSUM_URL = ""                               # found on the site's page: see mac_release
+    SOURCE, SIZE_HINT = "ffmpeg.martin-riedl.de", "about 30 MB"
+    SELF_INSTALL = "You can also install it yourself with:  brew install ffmpeg"
 else:
     CHECKSUM_URL = LINUX_URL + "checksums.sha256"   # lists every build with its SHA-256
     SOURCE, SIZE_HINT = "GitHub", "about 150 MB"
@@ -46,14 +54,26 @@ else:
 
 
 def can_download() -> bool:
+    if media.IS_MAC:
+        return MAC_ARCH is not None
     return media.IS_WIN or LINUX_BUILD is not None
 
 
-def pick_build(checksums: str) -> tuple[str, str] | None:
-    """(SHA-256, URL) of the build to download, read from the published checksum file."""
-    if media.IS_WIN:
+def mac_release(page: str) -> str | None:
+    """The URL of the newest release build, from the site's page. Numbered folders are
+    releases ("1789931890_9.0.2"); snapshots of work in progress are named "..._N-128220-...";
+    the number in front is when it was built."""
+    pattern = rf'/download/macos/{MAC_ARCH}/(\d+)_\d[\d.]*/ffmpeg\.zip(?=")'
+    best = max(re.finditer(pattern, page), key=lambda m: int(m.group(1)), default=None)
+    return MAC_SITE + best.group(0) if best else None
+
+
+def pick_build(checksums: str, url: str = "") -> tuple[str, str] | None:
+    """(SHA-256, URL) of the build to download, read from the published checksum file.
+    url: the build that file belongs to, on macOS."""
+    if media.IS_WIN or media.IS_MAC:
         m = re.search(r"\b[0-9a-fA-F]{64}\b", checksums)
-        return (m.group(0).lower(), WIN_URL) if m else None
+        return (m.group(0).lower(), url or WIN_URL) if m else None
     # newest release build, e.g. "ffmpeg-n9.0-latest-linux64-gpl-9.0.tar.xz" (not master,
     # not the -shared variant, which needs its libraries next to it)
     pattern = (r"^([0-9a-fA-F]{64})\s+\*?(ffmpeg-n(\d+)\.(\d+)-latest-"
@@ -133,6 +153,7 @@ class DownloadDialog(QDialog):
         self._reply: QNetworkReply | None = None
         self._file = None
         self._expected = ""
+        self._mac_url = ""
         self.dir = media.managed_dir()
         self.part = self.dir / "download.part"
         self.exe_name = "ffmpeg.exe" if media.IS_WIN else "ffmpeg"
@@ -175,13 +196,28 @@ class DownloadDialog(QDialog):
         except OSError as err:
             self._fail(str(err))
             return
-        self._get(CHECKSUM_URL).finished.connect(self._got_checksum)
+        if media.IS_MAC:
+            self._get(MAC_SITE + "/").finished.connect(self._got_mac_page)
+        else:
+            self._get(CHECKSUM_URL).finished.connect(self._got_checksum)
+
+    def _got_mac_page(self) -> None:
+        reply = self._reply
+        if reply is None or self._failed(reply):
+            return
+        self._mac_url = mac_release(bytes(reply.readAll()).decode("utf-8", "replace")) or ""
+        reply.deleteLater()
+        self._reply = None
+        if not self._mac_url:
+            self._fail("The download could not be found on the site.")
+            return
+        self._get(self._mac_url + ".sha256").finished.connect(self._got_checksum)
 
     def _got_checksum(self) -> None:
         reply = self._reply
         if reply is None or self._failed(reply):
             return
-        build = pick_build(bytes(reply.readAll()).decode("ascii", "replace"))
+        build = pick_build(bytes(reply.readAll()).decode("ascii", "replace"), self._mac_url)
         reply.deleteLater()
         self._reply = None
         if not build:
@@ -243,6 +279,8 @@ class DownloadDialog(QDialog):
             raise ValueError("The download is damaged (its checksum does not match).")
         if media.IS_WIN:
             self._unzip()
+        elif media.IS_MAC:
+            self._unzip_mac()
         else:
             self._untar()
         r = subprocess.run([str(self.new), "-hide_banner", "-version"], capture_output=True,
@@ -266,6 +304,15 @@ class DownloadDialog(QDialog):
             lic = next((n for n in names if _is_license(n)), None)
             if lic:
                 (self.dir / "LICENSE.txt").write_bytes(z.read(lic))
+
+    def _unzip_mac(self) -> None:
+        with zipfile.ZipFile(self.part) as z:
+            member = next((n for n in z.namelist() if n.rsplit("/", 1)[-1] == "ffmpeg"), None)
+            if member is None:
+                raise ValueError("The download has no ffmpeg in it.")
+            with z.open(member) as src, open(self.new, "wb") as dst:
+                shutil.copyfileobj(src, dst, 1 << 20)
+        os.chmod(self.new, 0o755)
 
     def _untar(self) -> None:
         """Only bin/ffmpeg and the licence come out, written by us: nothing in the archive

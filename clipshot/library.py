@@ -17,6 +17,7 @@ from . import document, icons, inputs, media
 
 THUMB = QSize(120, 76)
 TRAY_LIMIT = 20
+TRASH = "Trash" if media.IS_MAC else "recycle bin"
 PATH_ROLE = Qt.UserRole + 1
 MTIME_ROLE = Qt.UserRole + 2
 
@@ -24,6 +25,8 @@ MTIME_ROLE = Qt.UserRole + 2
 def show_in_folder(path: Path) -> None:
     if sys.platform == "win32":
         subprocess.Popen(["explorer", "/select,", str(path)])
+    elif media.IS_MAC:
+        subprocess.Popen(["open", "-R", str(path)])
     else:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
 
@@ -260,7 +263,8 @@ class CaptureList(QListWidget):
         """With the focus here, Del and Ctrl+arrows act on the captures. Other keys (tools,
         nudging) pass on up to the editor, which hands them to the open capture."""
         mods = e.modifiers() & ~Qt.KeypadModifier
-        if e.key() == Qt.Key_Delete and not mods:
+        delete = e.key() == Qt.Key_Delete or (media.IS_MAC and e.key() == Qt.Key_Backspace)
+        if delete and not mods:
             if not e.isAutoRepeat():             # holding Del shouldn't empty the folder
                 self._delete(self._selected_paths())
         elif e.key() in (Qt.Key_Left, Qt.Key_Right) and mods == Qt.ControlModifier:
@@ -302,7 +306,7 @@ class CaptureList(QListWidget):
             menu.addAction("Show in folder", lambda: show_in_folder(p))
             menu.addAction("Rename…", lambda: self._rename(p))
             menu.addSeparator()
-        menu.addAction(icons.icon("trash"), "Move to recycle bin", lambda: self._delete(paths))
+        menu.addAction(icons.icon("trash"), f"Move to {TRASH}", lambda: self._delete(paths))
         menu.exec(self.viewport().mapToGlobal(pos))
 
     def _rename(self, path: Path) -> None:
@@ -335,5 +339,5 @@ class CaptureList(QListWidget):
                 inputs.trash(p)
         self.refresh()
         if failed:
-            QMessageBox.warning(self, "ClipShot", "Could not move to the recycle bin:\n"
+            QMessageBox.warning(self, "ClipShot", f"Could not move to the {TRASH}:\n"
                                 + "\n".join(failed))

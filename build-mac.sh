@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Builds ClipShot for macOS on a Mac: dist/ClipShot.app and dist/ClipShot-macOS-<arch>.dmg.
+# Needs Python 3.10 or newer (python.org or Homebrew). A Mac app can only be built on a Mac,
+# and only for that Mac's kind of processor.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+PY=""
+for c in python3.13 python3.12 python3.11 python3.10 python3; do
+    if command -v "$c" >/dev/null 2>&1 &&
+            "$c" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
+        PY="$(command -v "$c")"
+        break
+    fi
+done
+if [ -z "$PY" ]; then
+    echo "Python 3.10 or newer is needed. Install it from python.org or with: brew install python" >&2
+    exit 1
+fi
+
+[ -x .venv-mac/bin/python ] || "$PY" -m venv .venv-mac
+.venv-mac/bin/python -m pip install -q --disable-pip-version-check -r requirements.txt pyinstaller
+.venv-mac/bin/python tools/make_icon.py
+.venv-mac/bin/pyinstaller --noconfirm --windowed --name ClipShot \
+    --icon assets/clipshot.icns \
+    --osx-bundle-identifier io.github.tob1wanken0bi.clipshot \
+    --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.Qt3DCore \
+    --exclude-module PySide6.QtQuick --exclude-module PySide6.QtQml \
+    clipshot.pyw
+
+APP=dist/ClipShot.app
+plist() { plutil -replace "$1" "$2" "$3" "$APP/Contents/Info.plist"; }
+plist NSMicrophoneUsageDescription -string "ClipShot records your microphone when you tick Microphone on the recording bar."
+plist NSHighResolutionCapable -bool true
+plist LSMinimumSystemVersion -string "12.0"
+# Without an Apple developer ID the app signs itself. It runs after the first-time steps in the
+# README, but macOS asks for its permissions again after every update.
+codesign --force --deep --sign - "$APP"
+
+ARCH="$(uname -m)"
+STAGE=dist/dmg
+rm -rf "$STAGE"
+mkdir -p "$STAGE"
+cp -R "$APP" "$STAGE/"
+ln -s /Applications "$STAGE/Applications"
+.venv-mac/bin/python tools/copy_licenses.py "$STAGE" >/dev/null   # share the licences with it
+DMG="dist/ClipShot-macOS-$ARCH.dmg"
+rm -f "$DMG"
+hdiutil create -quiet -volname ClipShot -srcfolder "$STAGE" -format UDZO "$DMG"
+rm -rf "$STAGE"
+echo
+echo "Done: $APP and $DMG"

@@ -13,23 +13,29 @@ from PySide6.QtGui import (QColor, QCursor, QFont, QGuiApplication, QImage, QPai
                            QPainterPath, QPen, QPixmap, QRegion, QScreen)
 from PySide6.QtWidgets import QWidget
 
-from . import platform_win
+from . import platform_mac, platform_win
+from .theme import UI_FONT, pt
 
 ACCENT = QColor("#ff7a1a")   # SnagIt-ish orange crosshair / frame
 DIM = QColor(0, 0, 0, 115)
 # The always-on-top bars of a recording and a scrolling capture. Windows: a tool window, no
 # taskbar button. KDE hides an app's tool ("utility") windows while another app is active,
 # so the bar with Stop would vanish when you click into the app you record; elsewhere they
-# are normal windows (with a taskbar entry).
+# are normal windows (with a taskbar entry). macOS hides tool windows the same way.
 BAR_WINDOW = Qt.Tool if platform_win.IS_WIN else Qt.Window
+
+
+def exclude_from_capture(widget: QWidget) -> None:
+    platform_win.exclude_from_capture(widget)
+    platform_mac.exclude_from_capture(widget)
 
 
 def shape_as_frame(widget: QWidget, border: int) -> None:
     """Cut a frame window (drawn around a recording or scrolling-capture area) down to its
     border ring. Outside Windows only: on X11 without desktop compositing a transparent
     window shows black, and recording or scrolling capture would grab that black. A window
-    shape works with and without compositing. Windows keeps the transparent window."""
-    if not platform_win.IS_WIN:
+    shape works with and without compositing. Windows and macOS keep the transparent window."""
+    if not platform_win.IS_WIN and not platform_mac.IS_MAC:
         r = widget.rect()
         inner = r.adjusted(border, border, -border, -border)
         widget.setMask(QRegion(r).subtracted(QRegion(inner)))
@@ -70,6 +76,21 @@ def _external_grab() -> QImage | None:
     return None
 
 
+def _mac_grab(screen: QScreen) -> QImage | None:
+    """For when Qt's grab fails: macOS has been phasing out the call it relies on."""
+    fd, out = tempfile.mkstemp(suffix=".png")
+    os.close(fd)
+    try:
+        number = platform_mac.display_index(screen.geometry()) + 1
+        subprocess.run(["screencapture", "-x", "-D", str(number), out], check=True, timeout=10)
+        img = QImage(out)
+        return None if img.isNull() else img
+    except (subprocess.SubprocessError, OSError):
+        return None
+    finally:
+        os.unlink(out)
+
+
 def is_wayland() -> bool:
     return sys.platform.startswith("linux") and bool(os.environ.get("WAYLAND_DISPLAY"))
 
@@ -96,6 +117,11 @@ def grab_screen(screen: QScreen, origins: dict | None = None,
             sy = full.height() / box.height() if box.height() else 1.0
             img = full.copy(round((geo.x() - box.x()) * sx), round((geo.y() - box.y()) * sy),
                             round(geo.width() * sx), round(geo.height() * sy))
+            pm = QPixmap.fromImage(img)
+    if img.isNull() and platform_mac.IS_MAC:
+        grabbed = _mac_grab(screen)
+        if grabbed is not None:
+            img = grabbed
             pm = QPixmap.fromImage(img)
     dpr = img.width() / geo.width() if geo.width() else 1.0
     pm.setDevicePixelRatio(dpr)
@@ -150,6 +176,7 @@ class Countdown(QWidget):
                          | Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_MacAlwaysShowToolWindow)
         self.setCursor(Qt.PointingHandCursor)
         self.left = seconds
         self.resize(250, 96)
@@ -161,7 +188,8 @@ class Countdown(QWidget):
         geo = screen.availableGeometry()
         self.move(geo.center().x() - self.width() // 2, geo.top() + 40)
         self.show()
-        platform_win.exclude_from_capture(self)
+        exclude_from_capture(self)
+        platform_mac.float_above_all(self)
         self.timer.start()
 
     def skip(self) -> None:
@@ -186,10 +214,10 @@ class Countdown(QWidget):
         p.setBrush(QColor(30, 30, 30, 230))
         p.drawRoundedRect(QRectF(self.rect()), 14, 14)
         p.setPen(QColor("#ff7a1a"))
-        p.setFont(QFont("Segoe UI", 30, QFont.Bold))
+        p.setFont(QFont(UI_FONT, pt(30), QFont.Bold))
         p.drawText(QRect(0, 4, self.width(), 58), Qt.AlignCenter, str(self.left))
         p.setPen(QColor(230, 230, 230))
-        p.setFont(QFont("Segoe UI", 9))
+        p.setFont(QFont(UI_FONT, pt(9)))
         p.drawText(QRect(0, 60, self.width(), 28), Qt.AlignCenter,
                    "Screenshot in… · click here to cancel")
 
@@ -208,6 +236,7 @@ class CaptureOverlay(QWidget):
         self.shot = shot
         self.windows = windows        # [(QRect window, [QRect children])], local logical
         self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setAttribute(Qt.WA_MacAlwaysShowToolWindow)
         self.setMouseTracking(True)
         self.setCursor(Qt.BlankCursor)
         self.press_pos: QPoint | None = None
@@ -287,7 +316,7 @@ class CaptureOverlay(QWidget):
         self._draw_hint(p)
 
     def _draw_label(self, p: QPainter, text: str, pos: QPoint) -> None:
-        p.setFont(QFont("Segoe UI", 9, QFont.DemiBold))
+        p.setFont(QFont(UI_FONT, pt(9), QFont.DemiBold))
         fm = p.fontMetrics()
         box = QRect(pos, fm.size(0, text)).adjusted(-6, -3, 6, 3)
         if box.top() < 0:
@@ -309,11 +338,12 @@ class CaptureOverlay(QWidget):
             text = ("Record video: drag an area or click a window  ·  Enter for the whole "
                     "screen  ·  Esc to cancel")
         else:
-            text = ("Drag to capture a region  ·  Click to capture a window  ·  "
-                    "Mouse wheel picks smaller/larger element  ·  Esc to cancel")
+            # only Windows tells what's inside a window
+            wheel = "Mouse wheel picks smaller/larger element  ·  " if platform_win.IS_WIN else ""
+            text = f"Drag to capture a region  ·  Click to capture a window  ·  {wheel}Esc to cancel"
         if self.screen() is not QGuiApplication.screenAt(QCursor.pos()):
             return
-        p.setFont(QFont("Segoe UI", 10))
+        p.setFont(QFont(UI_FONT, pt(10)))
         fm = p.fontMetrics()
         w = fm.horizontalAdvance(text) + 28
         box = QRect((self.width() - w) // 2, 18, w, fm.height() + 14)
@@ -346,7 +376,7 @@ class CaptureOverlay(QWidget):
         color = QColor(self.shot.image.pixel(min(max(dx, 0), self.shot.image.width() - 1),
                                              min(max(dy, 0), self.shot.image.height() - 1)))
         p.setPen(Qt.white)
-        p.setFont(QFont("Segoe UI", 8))
+        p.setFont(QFont(UI_FONT, pt(8)))
         p.drawText(QRect(x, y + size + 2, size, 16), Qt.AlignCenter, f"{dx}, {dy}")
         p.drawText(QRect(x, y + size + 17, size, 16), Qt.AlignCenter,
                    color.name().upper())
@@ -420,7 +450,7 @@ class CaptureSession(QObject):
         self.overlays: list[CaptureOverlay] = []
 
     def start(self) -> None:
-        wins = platform_win.list_windows()
+        wins = platform_mac.list_windows() if platform_mac.IS_MAC else platform_win.list_windows()
         for shot in grab_all():
             geo = shot.screen.geometry()
             local = []
@@ -437,8 +467,9 @@ class CaptureSession(QObject):
             ov.setGeometry(geo)
             self.overlays.append(ov)
         for ov in self.overlays:
-            if platform_win.IS_WIN:
-                ov.show()
+            if platform_win.IS_WIN or platform_mac.IS_MAC:
+                ov.show()          # (full screen on a Mac is a Space of its own, sliding in)
+                platform_mac.float_above_all(ov)
             else:
                 # Wayland ignores window positions; on X11 the desktop's panel stays above
                 # a normal window. A full-screen window is placed on its screen and on top.
@@ -454,7 +485,7 @@ class CaptureSession(QObject):
 
     @staticmethod
     def _phys_to_local(r, shot: ScreenShot, geo: QRect) -> QRect | None:
-        d = shot.dpr
+        d = 1.0 if platform_mac.IS_MAC else shot.dpr      # macOS lists windows in points
         ox, oy = shot.phys_origin.x(), shot.phys_origin.y()
         x1, y1 = (r[0] - ox) / d, (r[1] - oy) / d
         x2, y2 = (r[2] - ox) / d, (r[3] - oy) / d

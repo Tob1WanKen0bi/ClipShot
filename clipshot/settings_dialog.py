@@ -65,7 +65,11 @@ class SettingsDialog(QDialog):
         hint = QLabel("Press the video hotkey again to stop a recording. To use Print Screen on "
                       "Windows 11, turn off <i>Settings › Accessibility › Keyboard › Use the "
                       "Print screen key to open screen capture</i>.")
-        if not media.IS_WIN:
+        if media.IS_MAC:
+            hint.setText("Press the video hotkey again to stop a recording. macOS keeps ⌘⇧3, 4 and 5 "
+                         "for its own screenshots; you can give those to ClipShot by turning them "
+                         "off in <i>System Settings › Keyboard › Keyboard Shortcuts › Screenshots</i>.")
+        elif not media.IS_WIN:
             # no global hotkey API on Linux: the desktop runs the menu entry's actions instead
             for e in (self.hk_capture, self.hk_previous, self.hk_scroll, self.hk_video):
                 form.setRowVisible(e, False)
@@ -90,7 +94,7 @@ class SettingsDialog(QDialog):
         self.autosave.setChecked(settings.autosave_edits)
         self.autoscroll = QCheckBox("Scroll automatically during scrolling capture")
         self.autoscroll.setChecked(settings.auto_scroll)
-        self.minimized = QCheckBox("Start minimised to the tray")
+        self.minimized = QCheckBox(f"Start minimised to the {'menu bar' if media.IS_MAC else 'tray'}")
         self.minimized.setChecked(settings.start_minimized)
         self.minimized.setToolTip("Turn off to open the editor every time you start ClipShot")
         self.startup = QCheckBox("Start ClipShot when I sign in")
@@ -198,7 +202,7 @@ class SettingsDialog(QDialog):
         s.theme = self.theme.currentData()
         s.save_dir = Path(self.folder.text().strip() or str(s.save_dir))
         s.filename_pattern = self.pattern.text().strip() or DEFAULT_PATTERN
-        if media.IS_WIN:
+        if media.IS_WIN or media.IS_MAC:
             s.hotkey_capture = self.hk_capture.keySequence().toString()
             s.hotkey_previous = self.hk_previous.keySequence().toString()
             s.hotkey_scroll = self.hk_scroll.keySequence().toString()

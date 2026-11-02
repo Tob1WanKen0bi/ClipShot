@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDi
                                QSlider, QStackedWidget, QToolBar, QToolButton, QVBoxLayout,
                                QWidget)
 
-from .. import document, icons, media, theme, wintab
+from .. import document, icons, media, platform_mac, theme, wintab
 from ..document import Doc
 from ..library import TRAY_LIMIT, CaptureList, copy_file_to_clipboard, show_in_folder
 from .canvas import CanvasView
@@ -31,6 +31,7 @@ HIGHLIGHT_COLORS = ["#FFF100", "#FFB900", "#FF4F4F", "#FF66FF", "#B4A0FF",
                     "#00E5FF", "#7CFC00", "#2BFFA8"]
 OUTLINE_COLORS = ["#FFFFFF", "#000000", "#7A7574", "#FFE100"]
 SMOOTH_TOOLS = ("pen", "highlighter")      # tools with a Smoothing slider
+FILE_APP = "Finder" if media.IS_MAC else "Explorer"
 DEFAULT_SMOOTHING = 3                      # gentle, like the Snipping Tool
 
 # name, tooltip, default color, default size, (min, max) -- None = no style popup
@@ -240,7 +241,7 @@ class SwatchButton(QToolButton):
             p.setBrush(color)
             p.drawEllipse(center, 11, 11)
         f = QFont(self.font())
-        f.setPointSizeF(8)
+        f.setPointSizeF(theme.pt(8))
         p.setFont(f)
         p.setPen(text)
         p.drawText(QRectF(0, 33, self.width(), 16), Qt.AlignCenter, f"{size} px")
@@ -287,10 +288,10 @@ class EmptyPage(QWidget):
         lay.addStretch(1)
         title = QLabel("No capture open")
         title.setAlignment(Qt.AlignCenter)
-        title.setStyleSheet("font-size:20pt;font-weight:600;")
+        title.setStyleSheet(f"font-size:{theme.pt(20)}pt;font-weight:600;")
         self.hint = QLabel()
         self.hint.setAlignment(Qt.AlignCenter)
-        self.hint.setStyleSheet("color:gray;font-size:11pt;")
+        self.hint.setStyleSheet(f"color:gray;font-size:{theme.pt(11)}pt;")
         lay.addWidget(title)
         lay.addSpacing(6)
         lay.addWidget(self.hint)
@@ -460,7 +461,7 @@ class EditorWindow(QMainWindow):
                 with_text: bool = False) -> QAction:
         a = QAction(text, self)
         self._set_icon(a, icon_name)
-        a.setToolTip(tip or text)
+        a.setToolTip(platform_mac.key_text(tip or text))
         a.triggered.connect(slot)
         tb.addAction(a)
         if with_text:
@@ -535,7 +536,7 @@ class EditorWindow(QMainWindow):
         self._set_icon(self.drag_btn, "drag")
         self.drag_btn.setIconSize(QSize(22, 22))
         self.drag_btn.setAutoRaise(True)
-        self.drag_btn.setToolTip("Drag this into another app (chat, email, Explorer…)")
+        self.drag_btn.setToolTip(f"Drag this into another app (chat, email, {FILE_APP}…)")
         tb.addWidget(self.drag_btn)
         tb.addSeparator()
         self._action(tb, "folder", "Open folder", self.open_folder,
@@ -604,12 +605,12 @@ class EditorWindow(QMainWindow):
         self.fit_btn = QToolButton()
         self._set_icon(self.fit_btn, "zoomfit")
         self.fit_btn.setAutoRaise(True)
-        self.fit_btn.setToolTip("Fit to window (Ctrl+0)")
+        self.fit_btn.setToolTip(platform_mac.key_text("Fit to window (Ctrl+0)"))
         self.fit_btn.clicked.connect(self.view.fit)
         self.one_btn = QToolButton()
         self._set_icon(self.one_btn, "zoom100")
         self.one_btn.setAutoRaise(True)
-        self.one_btn.setToolTip("Actual size (Ctrl+1)")
+        self.one_btn.setToolTip(platform_mac.key_text("Actual size (Ctrl+1)"))
         self.one_btn.clicked.connect(lambda: self.view.set_zoom(1.0))
         self.tray_btn = QToolButton()
         self.tray_btn.setAutoRaise(True)
@@ -678,7 +679,7 @@ class EditorWindow(QMainWindow):
         for a, label, key in ((self.act_capture, capture_tip, s.hotkey_capture),
                               (self.act_scroll, "Scrolling capture", s.hotkey_scroll),
                               (self.act_record, "Record a video of your screen", s.hotkey_video)):
-            a.setToolTip(f"{label} ({key})" if key else label)
+            a.setToolTip(platform_mac.key_text(f"{label} ({key})") if key else label)
         self.act_capture.setToolTip(self.act_capture.toolTip()
                                     + "\nArrow: the previous area again, or a delay of 1–5 s")
         key = s.hotkey_previous
@@ -808,8 +809,8 @@ class EditorWindow(QMainWindow):
         self.act_undo.setEnabled(image and self.undo.canUndo())
         self.act_redo.setEnabled(image and self.undo.canRedo())
         self.act_copy.setEnabled(mode != "empty")
-        self.act_copy.setToolTip("Copy with all annotations (Ctrl+C)" if image
-                                 else "Copy the file (Ctrl+C)")
+        self.act_copy.setToolTip(platform_mac.key_text("Copy with all annotations (Ctrl+C)" if image
+                                                       else "Copy the file (Ctrl+C)"))
         self.drag_btn.setEnabled(mode != "empty")
         for w in (self.size_label, self.fit_btn, self.one_btn, self.zoom_label):
             w.setVisible(image)
@@ -1277,7 +1278,7 @@ class EditorWindow(QMainWindow):
     def copy_to_clipboard(self) -> None:
         if self.mode == "video" and self.path is not None:
             copy_file_to_clipboard(self.path)
-            self.statusBar().showMessage("File copied – paste it into a chat, mail or Explorer",
+            self.statusBar().showMessage(f"File copied – paste it into a chat, mail or {FILE_APP}",
                                          3000)
         elif self.mode == "image":
             QApplication.clipboard().setImage(self.render_image())
