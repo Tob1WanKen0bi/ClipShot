@@ -558,6 +558,71 @@ def test_scroll_event():
     ok(True, "scrolling at a place doesn't crash")
 
 
+PROBE = """
+import ctypes, json, sys, time
+sys.path.insert(0, sys.argv[1])
+from clipshot import platform_mac as mac
+mac.cg.CGPreflightListenEventAccess.restype = ctypes.c_bool
+with open(sys.argv[2], "w", buffering=1) as out:
+    out.write(json.dumps({"listen": mac.cg.CGPreflightListenEventAccess(), "screen": mac.has_screen_access(),
+                          "accessibility": mac.can_post_events()}) + chr(10))
+    end = time.time() + float(sys.argv[3])
+    while time.time() < end:
+        out.write(json.dumps({"t": time.time(), "key": bool(mac.key_down(0)), "shift": bool(mac.key_down(0x38)),
+                              "button": bool(mac.button_down(0)), "since": mac.seconds_since_input()}) + chr(10))
+        time.sleep(0.02)
+"""
+
+
+def test_keys_without_permission():
+    """A background job has no permissions of its own, which is closest to an app freshly installed
+    on a real Mac. It watches while this test presses a key, a modifier and a mouse button."""
+    mac.cg.CGPreflightListenEventAccess.restype = mac.c_bool
+    note(f"this test's own process: listen {mac.cg.CGPreflightListenEventAccess()}, "
+         f"accessibility {mac.can_post_events()}, screen {mac.has_screen_access()}")
+    folder = Path(tempfile.mkdtemp())
+    script, out = folder / "probe.py", folder / "probe.jsonl"
+    script.write_text(PROBE)
+    label = "io.github.tob1wanken0bi.clipshot.probe"
+    subprocess.run(["launchctl", "remove", label], capture_output=True)
+    started = subprocess.run(["launchctl", "submit", "-l", label, "-o", str(folder / "o.txt"), "-e", str(folder / "e.txt"),
+                              "--", sys.executable, str(script), str(ROOT), str(out), "9"],
+                             capture_output=True, text=True)
+    note(f"background job: {started.returncode} {started.stderr[:200]}")
+    wait(2500)
+    marks = {}
+
+    def hold(name, down, up):
+        marks[name] = time.time()
+        down()
+        wait(500)
+        up()
+        wait(600)
+        marks[name + " end"] = time.time()
+
+    mouse("move", 500, 500)
+    own = []
+    hold("key", lambda: (key_event(0x00, True), own.append(bool(mac.key_down(0)))), lambda: key_event(0x00, False))
+    hold("shift", lambda: key_event(0x38, True, 0x20000), lambda: key_event(0x38, False))
+    hold("button", lambda: mouse("down", 500, 500), lambda: mouse("up", 500, 500))
+    note(f"this test's own process saw the key: {own}")
+    wait(6000)
+    subprocess.run(["launchctl", "remove", label], capture_output=True)
+    note(f"its errors: {(folder / 'e.txt').read_text()[-400:] if (folder / 'e.txt').exists() else 'none'}")
+    if not out.exists():
+        note("no output from the background job")
+        return
+    lines = [json.loads(line) for line in out.read_text().splitlines() if line.strip()]
+    note(f"background job's permissions: {lines[0]}")
+    rows = lines[1:]
+    for name, field in (("key", "key"), ("shift", "shift"), ("button", "button")):
+        during = [r for r in rows if marks[name] <= r["t"] <= marks[name] + 0.5]
+        note(f"while {name} was held: {sum(r[field] for r in during)} of {len(during)} looks saw it; "
+             f"seconds since input fell to {min((r['since'] for r in during), default=None)}")
+    quiet = [r["since"] for r in rows if r["t"] > marks["button end"] + 1.5]
+    note(f"with nothing happening, seconds since input climbed to {max(quiet, default=None)}")
+
+
 def test_scrubby_zoom():
     img = QImage(1800, 1400, QImage.Format_RGB32)
     img.fill(QColor("#4477aa"))
@@ -997,6 +1062,7 @@ section("scroll events", test_scroll_event)
 section("scrolling capture", test_scrolling)
 section("the editor", test_editor)
 section("scrubby zoom", test_scrubby_zoom)
+section("keys without a permission", test_keys_without_permission)
 section("the player", test_player)
 section("settings and starting at sign-in", test_settings)
 section("the recent captures bar", test_library_keys)
