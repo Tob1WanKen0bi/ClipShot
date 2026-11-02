@@ -586,10 +586,13 @@ def test_keys_without_permission():
     label = "io.github.tob1wanken0bi.clipshot.probe"
     subprocess.run(["launchctl", "remove", label], capture_output=True)
     started = subprocess.run(["launchctl", "submit", "-l", label, "-o", str(folder / "o.txt"), "-e", str(folder / "e.txt"),
-                              "--", sys.executable, str(script), str(ROOT), str(out), "9"],
+                              "--", sys.executable, str(script), str(ROOT), str(out), "25"],
                              capture_output=True, text=True)
     note(f"background job: {started.returncode} {started.stderr[:200]}")
-    wait(2500)
+    began = time.time()
+    watching = wait_for(lambda: out.exists() and out.read_text().count(chr(10)) > 5, 20000)
+    note(f"it was watching after {time.time() - began:.1f} s: {watching}")
+    wait(500)
     marks = {}
 
     def hold(name, down, up):
@@ -602,11 +605,11 @@ def test_keys_without_permission():
 
     mouse("move", 500, 500)
     own = []
-    hold("key", lambda: (key_event(0x00, True), own.append(bool(mac.key_down(0)))), lambda: key_event(0x00, False))
+    hold("key", lambda: key_event(0x00, True), lambda: (own.append(bool(mac.key_down(0))), key_event(0x00, False)))
     hold("shift", lambda: key_event(0x38, True, 0x20000), lambda: key_event(0x38, False))
     hold("button", lambda: mouse("down", 500, 500), lambda: mouse("up", 500, 500))
     note(f"this test's own process saw the key: {own}")
-    wait(6000)
+    wait(3000)
     subprocess.run(["launchctl", "remove", label], capture_output=True)
     note(f"its errors: {(folder / 'e.txt').read_text()[-400:] if (folder / 'e.txt').exists() else 'none'}")
     if not out.exists():
@@ -619,7 +622,7 @@ def test_keys_without_permission():
         during = [r for r in rows if marks[name] <= r["t"] <= marks[name] + 0.5]
         note(f"while {name} was held: {sum(r[field] for r in during)} of {len(during)} looks saw it; "
              f"seconds since input fell to {min((r['since'] for r in during), default=None)}")
-    quiet = [r["since"] for r in rows if r["t"] > marks["button end"] + 1.5]
+    quiet = [r["since"] for r in rows if marks["button end"] + 1.5 < r["t"] < marks["button end"] + 3]
     note(f"with nothing happening, seconds since input climbed to {max(quiet, default=None)}")
 
 
