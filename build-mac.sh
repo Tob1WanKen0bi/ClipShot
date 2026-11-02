@@ -32,7 +32,7 @@ APP=dist/ClipShot.app
 plist() { plutil -replace "$1" "$2" "$3" "$APP/Contents/Info.plist"; }
 plist NSMicrophoneUsageDescription -string "ClipShot records your microphone when you tick Microphone on the recording bar."
 plist NSHighResolutionCapable -bool true
-plist LSMinimumSystemVersion -string "14.0"
+plist LSMinimumSystemVersion -string "14.4"
 # Without an Apple developer ID the app signs itself. It runs after the first-time steps in the
 # README, but macOS asks for its permissions again after every update.
 codesign --force --deep --sign - "$APP"

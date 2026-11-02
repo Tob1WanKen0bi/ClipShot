@@ -2,7 +2,7 @@
 
 A free screenshot and screen-recording tool with a simple editor for marking up your captures.
 Screenshots are saved as PNG and recordings as MP4, which you can export as MP4 or GIF. Built with
-Python and Qt (PySide6). It runs on Windows 11 (first priority), on macOS 14 or newer (see
+Python and Qt (PySide6). It runs on Windows 11 (first priority), on macOS 14.4 or newer (see
 [macOS](#macos)) and on Linux (set up for Rocky Linux 9 with KDE Plasma; see
 [Linux](#linux-rocky-linux-9-with-kde-plasma)). ClipShot is free software under the GPL; see
 [License](#license).

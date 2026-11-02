@@ -680,12 +680,15 @@ def test_built_app():
     plist = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
     ok(plist.get("NSMicrophoneUsageDescription"), "it says why it wants the microphone")
     ok(plist.get("CFBundleIdentifier") == "io.github.tob1wanken0bi.clipshot", plist.get("CFBundleIdentifier"))
-    qt = next(iter((app / "Contents" / "Frameworks").rglob("QtCore.framework/Versions/A/QtCore")), None)
-    built = subprocess.run(["vtool", "-show-build", str(qt)], capture_output=True, text=True).stdout if qt else ""
-    needs = re.search(r"minos (\d+)\.(\d+)", built)
+    parts = [f for name in ("QtCore", "QtGui", "QtWidgets", "QtMultimedia")
+             for f in (app / "Contents" / "Frameworks").rglob(f"{name}.framework/Versions/A/{name}")]
+    needs = {}
+    for part in parts + ([Path(ffmpeg_path)] if ffmpeg_path else []):
+        built = subprocess.run(["vtool", "-show-build", str(part)], capture_output=True, text=True).stdout
+        needs[part.name] = max(((int(a), int(b)) for a, b in re.findall(r"minos (\d+)\.(\d+)", built)), default=None)
     promised = tuple(int(n) for n in plist.get("LSMinimumSystemVersion", "0.0").split(".")[:2])
-    ok(needs and promised >= (int(needs[1]), int(needs[2])),
-       f"it asks for a macOS its Qt can run on ({plist.get('LSMinimumSystemVersion')}; Qt needs {needs and needs[0]})")
+    ok(len(needs) >= 4 and None not in needs.values() and promised >= max(needs.values()),
+       f"it asks for a macOS its parts can run on ({promised}; they need {needs})")
     signed = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], capture_output=True, text=True)
     ok(signed.returncode == 0, f"its signature holds {signed.stderr[-300:]}")
     ok((app / "Contents" / "Resources" / "clipshot.icns").exists(), "it has its icon")
