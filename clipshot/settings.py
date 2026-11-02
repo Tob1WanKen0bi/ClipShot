@@ -8,6 +8,8 @@ from pathlib import Path
 from PySide6.QtCore import QRect, QSettings, QStandardPaths
 
 RUN_KEY = r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run"
+DEFAULT_PATTERN = "ClipShot_%Y-%m-%d_%H-%M-%S"
+OLD_DEFAULT_PATTERN = "Snap_%Y-%m-%d_%H-%M-%S"
 
 
 def _default_save_dir() -> Path:
@@ -44,7 +46,10 @@ class Settings:
 
     @property
     def filename_pattern(self) -> str:
-        return self._get("filename_pattern", "Snap_%Y-%m-%d_%H-%M-%S")
+        value = self._get("filename_pattern", DEFAULT_PATTERN)
+        # the Settings dialog saves this field on OK, so the old default is stored for many
+        # people without them having chosen it
+        return DEFAULT_PATTERN if value == OLD_DEFAULT_PATTERN else value
 
     @filename_pattern.setter
     def filename_pattern(self, value: str) -> None:
@@ -122,15 +127,6 @@ class Settings:
     @record_mic.setter
     def record_mic(self, value: bool) -> None:
         self._set("record_mic", value)
-
-    @property
-    def record_inputs(self) -> bool:
-        """Note the mouse buttons and keys pressed while recording, to show them on the video."""
-        return self._get("record_inputs", False, bool)
-
-    @record_inputs.setter
-    def record_inputs(self, value: bool) -> None:
-        self._set("record_inputs", value)
 
     @property
     def mic_device(self) -> str:
@@ -268,7 +264,7 @@ class Settings:
     @property
     def show_inputs(self) -> bool:
         """Show the mouse buttons and keys on a video that has them, and in its exports."""
-        return self._get("video/show_inputs", True, bool)
+        return self._get("video/show_inputs", False, bool)
 
     @show_inputs.setter
     def show_inputs(self, value: bool) -> None:
@@ -281,7 +277,7 @@ class Settings:
         try:
             stem = datetime.now().strftime(self.filename_pattern)
         except ValueError:
-            stem = datetime.now().strftime("Snap_%Y-%m-%d_%H-%M-%S")
+            stem = datetime.now().strftime(DEFAULT_PATTERN)
         path = folder / f"{stem}{suffix}"
         n = 2
         while path.exists():

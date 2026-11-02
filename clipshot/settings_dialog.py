@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QPushButton, QWidget)
 
 from . import ffmpeg_setup, media, theme, wintab
+from .settings import DEFAULT_PATTERN
 
 
 def _row(*widgets) -> QWidget:
@@ -40,7 +41,7 @@ class SettingsDialog(QDialog):
         form.addRow("Save captures to", _row(self.folder, browse))
 
         self.pattern = QLineEdit(settings.filename_pattern)
-        self.pattern.setToolTip("strftime pattern, e.g. Snap_%Y-%m-%d_%H-%M-%S")
+        self.pattern.setToolTip(f"strftime pattern, e.g. {DEFAULT_PATTERN}")
         form.addRow("File name pattern", self.pattern)
 
         self.hk_capture = QKeySequenceEdit(QKeySequence(settings.hotkey_capture))
@@ -196,7 +197,7 @@ class SettingsDialog(QDialog):
         s = self.settings
         s.theme = self.theme.currentData()
         s.save_dir = Path(self.folder.text().strip() or str(s.save_dir))
-        s.filename_pattern = self.pattern.text().strip() or "Snap_%Y-%m-%d_%H-%M-%S"
+        s.filename_pattern = self.pattern.text().strip() or DEFAULT_PATTERN
         if media.IS_WIN:
             s.hotkey_capture = self.hk_capture.keySequence().toString()
             s.hotkey_previous = self.hk_previous.keySequence().toString()

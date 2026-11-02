@@ -108,12 +108,13 @@ def list_microphones(ffmpeg: str | None) -> list[str]:
 
 
 def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
-                mic: str | None = None, fps: int = 30, loglevel: str = "error") -> list[str]:
+                mic: str | None = None, fps: int = 30) -> list[str]:
     """Screen area in physical desktop pixels -> ffmpeg command line.
 
     The recording is the high-quality master; exports re-encode it smaller.
     """
-    args = [ffmpeg, "-hide_banner", "-loglevel", loglevel, "-nostats", "-y"]
+    # "info" tells when the first frame was grabbed: see first_frame_time
+    args = [ffmpeg, "-hide_banner", "-loglevel", "level+info", "-nostats", "-y"]
     if IS_WIN:
         args += ["-thread_queue_size", "512", "-f", "gdigrab", "-framerate", str(fps),
                  "-draw_mouse", "1", "-offset_x", str(x), "-offset_y", str(y),

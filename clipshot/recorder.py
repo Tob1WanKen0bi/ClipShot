@@ -45,8 +45,7 @@ class _Frame(QWidget):
 
 
 class _Bar(QWidget):
-    def __init__(self, session: "RecordSession", mic_available: bool, mic_on: bool,
-                 inputs_on: bool) -> None:
+    def __init__(self, session: "RecordSession", mic_available: bool, mic_on: bool) -> None:
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | BAR_WINDOW)
         self.setWindowTitle("ClipShot – recording")
         self.setStyleSheet(
@@ -73,13 +72,6 @@ class _Bar(QWidget):
         self.mic.setChecked(mic_on and mic_available)
         self.mic.setToolTip("Record sound from your microphone" if mic_available
                             else "No microphone found")
-        self.inputs = QCheckBox("Mouse && keys")
-        self.inputs.setEnabled(inputs.available())
-        self.inputs.setChecked(inputs_on and self.inputs.isEnabled())
-        self.inputs.setToolTip("Note which mouse buttons and keys you press, like "
-                               "Alt + Left Mouse. The editor can then show them on the video "
-                               "or leave them out.\nTyped text counts too, so don't type "
-                               "passwords while this is on.")
         self.rec = QPushButton("●  Record")
         self.rec.setObjectName("rec")
         self.rec.clicked.connect(session.toggle)
@@ -88,19 +80,21 @@ class _Bar(QWidget):
         self.mic_on = QLabel("Mic on")
         self.mic_on.setStyleSheet("color:#4ea3ff;")
         self.mic_on.hide()
-        self.inputs_on = QLabel("Mouse && keys on")
+        self.inputs_on = QLabel("Mouse & keys on")
         self.inputs_on.setStyleSheet("color:#4ea3ff;")
+        self.inputs_on.setToolTip("The mouse buttons and keys you press are noted, for the editor "
+                                  "to show on the video if you choose.\nTyped text counts too, so "
+                                  "don't type passwords while recording.")
         self.inputs_on.hide()
-        for w in (self.size_label, self.time, self.mic, self.mic_on, self.inputs, self.inputs_on,
-                  self.rec, self.cancel):
+        for w in (self.size_label, self.time, self.mic, self.mic_on, self.inputs_on, self.rec,
+                  self.cancel):
             lay.addWidget(w)
 
     def set_recording(self) -> None:
         self.size_label.hide()
         self.mic_on.setVisible(self.mic.isChecked())
         self.mic.hide()
-        self.inputs_on.setVisible(self.inputs.isChecked())
-        self.inputs.hide()
+        self.inputs_on.show()
         self.time.show()
         self.rec.setText("■  Stop")
         self.cancel.setText("Discard")
@@ -142,7 +136,7 @@ class RecordSession(QObject):
         self._first_frame: float | None = None
         self.mics = media.list_microphones(ffmpeg)
         self.frame = _Frame(self.global_rect)
-        self.bar = _Bar(self, bool(self.mics), settings.record_mic, settings.record_inputs)
+        self.bar = _Bar(self, bool(self.mics), settings.record_mic)
         self.clock = QElapsedTimer()
         self.ticker = QTimer(self, interval=250)
         self.ticker.timeout.connect(self._tick)
@@ -183,14 +177,11 @@ class RecordSession(QObject):
 
     def begin(self) -> None:
         self.settings.record_mic = self.bar.mic.isChecked()
-        self.settings.record_inputs = track = self.bar.inputs.isChecked()
         self.out = self.settings.new_capture_path(".mp4")
-        # "info" tells when the first frame was grabbed, which lines the inputs up with the video
         args = media.record_args(self.ffmpeg, self.x, self.y, self.w, self.h, self.out,
-                                 mic=self._mic(), loglevel="level+info" if track else "error")
-        if track:
-            self.tracker = inputs.Tracker((self.x, self.y, self.w, self.h))
-            self.tracker.start()
+                                 mic=self._mic())
+        self.tracker = inputs.Tracker((self.x, self.y, self.w, self.h))
+        self.tracker.start()
         self._launched = time.time()
         self.proc = QProcess(self)
         self.proc.readyReadStandardError.connect(self._read_err)
@@ -252,7 +243,7 @@ class RecordSession(QObject):
         self._stderr = self._stderr[-4000:]
 
     def _errors(self) -> str:
-        """What ffmpeg complained about, without the [info] lines asked for when tracking."""
+        """What ffmpeg complained about, without the [info] lines record_args asks for."""
         lines = self._stderr.decode(errors="replace").splitlines()
         return "\n".join(line for line in lines if "[info]" not in line).strip()
 
@@ -261,8 +252,6 @@ class RecordSession(QObject):
             self.tracker.finish()
 
     def _save_inputs(self) -> None:
-        if self.tracker is None:
-            return
         first = self._first_frame
         if first is None or abs(first - self._launched) > 60:   # not a wall-clock time after all
             first = self._launched

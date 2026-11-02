@@ -491,14 +491,14 @@ def make_demo_folder(settings, dash, parts, desk, scroll_img) -> dict[str, Path]
     folder.mkdir(parents=True)
     settings.save_dir = folder
     files = {
-        "dash": "Snap_2026-11-01_10-24-31.png",
-        "video": "Snap_2026-11-01_10-12-08.mp4",
-        "scroll": "Snap_2026-11-01_09-58-40.png",
-        "chart": "Snap_2026-10-31_16-40-12.png",
-        "notes": "Snap_2026-10-31_15-02-55.png",
-        "kpi": "Snap_2026-10-30_11-20-03.png",
-        "desk": "Snap_2026-10-30_09-45-19.png",
-        "table": "Snap_2026-10-29_14-08-37.png",
+        "dash": "ClipShot_2026-11-01_10-24-31.png",
+        "video": "ClipShot_2026-11-01_10-12-08.mp4",
+        "scroll": "ClipShot_2026-11-01_09-58-40.png",
+        "chart": "ClipShot_2026-10-31_16-40-12.png",
+        "notes": "ClipShot_2026-10-31_15-02-55.png",
+        "kpi": "ClipShot_2026-10-30_11-20-03.png",
+        "desk": "ClipShot_2026-10-30_09-45-19.png",
+        "table": "ClipShot_2026-10-29_14-08-37.png",
     }
     paths = {k: folder / v for k, v in files.items()}
     dash.save(str(paths["dash"]))
@@ -601,6 +601,7 @@ def shot_video(ed: EditorWindow, video_path: Path, frame: QImage) -> None:
     v._trimmed(1_800, 11_600)
     v.time.setText("00:05 / 00:14")
     v.show_inputs.show()
+    v.show_inputs.setChecked(True)
     ed.path_label.setText(f"{SHOWN_FOLDER}\\{video_path.name}")
     ed.resize(*EDITOR_SIZE)
     settle(0.3)
@@ -699,7 +700,7 @@ def shot_record(desk: QImage, mapped: dict[str, QRectF]) -> QImage:
     frame = offscreen(recorder._Frame(rect))
     fake = SimpleNamespace(w=rect.width() * DPR, h=rect.height() * DPR,
                            toggle=lambda: None, discard=lambda: None)
-    bar = offscreen(recorder._Bar(fake, True, True, False))
+    bar = offscreen(recorder._Bar(fake, True, True))
     bar.adjustSize()
     bar.show()
     settle()

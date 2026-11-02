@@ -160,16 +160,6 @@ def _reader() -> _WinReader | _X11Reader:
     return _WinReader() if IS_WIN else _X11Reader()
 
 
-def available() -> bool:
-    if IS_WIN:
-        return True
-    try:
-        _reader().close()
-    except OSError:
-        return False
-    return True
-
-
 class Tracker(threading.Thread):
     """Notes every change in what is held, stamped with the wall clock (as ffmpeg stamps the
     frames). Mouse buttons pressed outside the recorded area don't count: nothing on the video
