@@ -121,7 +121,11 @@ width next to the buttons; GIFs get large quickly, so 800 px or less is a good s
 recording itself stays untouched, so you can export it again with different settings.
 `Ctrl+C` copies the video file, ready to paste into a chat, an email or Explorer.
 
-While recording, ClipShot notes which mouse buttons and keys you press, such as
+While a mouse button is down during a recording, a ring shows around the cursor: amber for left,
+green for middle, blue for right. It's part of the video and can't be removed afterwards; turn it
+off with **Show mouse clicks in recordings** in Settings.
+
+While recording, ClipShot also notes which mouse buttons and keys you press, such as
 `Alt + Left Mouse`. Tick **Show mouse & keys** beside the trim buttons to show them on the video
 and include them in exports; untick it to leave them out. The recording itself never changes.
 Typed text counts too, so don't type passwords while recording. The notes are a small file next

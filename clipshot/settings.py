@@ -129,6 +129,16 @@ class Settings:
         self._set("record_mic", value)
 
     @property
+    def show_clicks(self) -> bool:
+        """Draw a ring around the cursor while a mouse button is down; it becomes part of the
+        recording."""
+        return self._get("video/show_clicks", True, bool)
+
+    @show_clicks.setter
+    def show_clicks(self, value: bool) -> None:
+        self._set("video/show_clicks", value)
+
+    @property
     def mic_device(self) -> str:
         """Microphone name as ffmpeg lists it; empty means the first one found."""
         return self._get("mic_device", "")

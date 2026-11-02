@@ -131,6 +131,12 @@ class SettingsDialog(QDialog):
         form.addRow("", _row(self.ffmpeg_status, self.get_ffmpeg))
         self.mic = QComboBox()
         form.addRow("Microphone", self.mic)
+        self.clicks = QCheckBox("Show mouse clicks in recordings")
+        self.clicks.setChecked(settings.show_clicks)
+        self.clicks.setToolTip("A ring around the cursor while a mouse button is down: amber for "
+                               "left, green for middle, blue for right.\nIt becomes part of the "
+                               "video, so it can't be removed afterwards.")
+        form.addRow("", self.clicks)
         self.ffmpeg.editingFinished.connect(self._refresh_video)
         self._refresh_video()
 
@@ -209,6 +215,7 @@ class SettingsDialog(QDialog):
         s.autosave_edits = self.autosave.isChecked()
         s.auto_scroll = self.autoscroll.isChecked()
         s.start_minimized = self.minimized.isChecked()
+        s.show_clicks = self.clicks.isChecked()
         s.ffmpeg_path = self.ffmpeg.text().strip()
         s.mic_device = self.mic.currentData() or ""
         if self.startup.isChecked() != s.start_with_os:
