@@ -99,6 +99,8 @@ if IS_MAC:
     cg.CGDisplayBounds.restype = _Rect
     cg.CGPreflightScreenCaptureAccess.restype = c_bool
     cg.CGRequestScreenCaptureAccess.restype = c_bool
+    cg.CGPreflightListenEventAccess.restype = c_bool
+    cg.CGRequestListenEventAccess.restype = c_bool
     cg.AXIsProcessTrusted.restype = c_bool
     cg.AXIsProcessTrustedWithOptions.argtypes = [c_void_p]
     cg.AXIsProcessTrustedWithOptions.restype = c_bool
@@ -185,7 +187,8 @@ def start_log() -> None:
     os.dup2(_log.fileno(), 2)
     sys.stdout = sys.stderr = _log
     faulthandler.enable(_log)
-    print(f"--- started {time.strftime('%Y-%m-%d %H:%M:%S')}, macOS {platform.mac_ver()[0]}")
+    print(f"--- started {time.strftime('%Y-%m-%d %H:%M:%S')}, macOS {platform.mac_ver()[0]}, "
+          f"can read keys: {can_read_keys()}")
 
 
 def keep_watch() -> None:
@@ -309,6 +312,18 @@ def request_screen_access() -> None:
         cg.CGRequestScreenCaptureAccess()
 
 
+def can_read_keys() -> bool:
+    """Without Input Monitoring an app sees the mouse buttons and the modifier keys, and every
+    other key just reads as up."""
+    return bool(cg.CGPreflightListenEventAccess()) if IS_MAC else True
+
+
+def ask_to_read_keys() -> None:
+    """Puts ClipShot in the list in System Settings, and asks the first time."""
+    if IS_MAC:
+        cg.CGRequestListenEventAccess()
+
+
 def can_post_events() -> bool:
     """Scrolling another app counts as controlling it: System Settings' Accessibility list."""
     return bool(cg.AXIsProcessTrusted()) if IS_MAC else False
@@ -329,7 +344,7 @@ def ask_for_accessibility() -> None:
 
 
 def open_privacy_settings(pane: str) -> None:
-    """pane: "ScreenCapture" or "Accessibility"."""
+    """pane: "ScreenCapture", "Accessibility" or "ListenEvent"."""
     if IS_MAC:
         subprocess.Popen(["open", PRIVACY_PANE + pane])
 

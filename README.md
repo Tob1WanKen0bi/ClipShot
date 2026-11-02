@@ -158,6 +158,10 @@ with Python 3.10 or newer. A build only runs on the kind of processor it was mad
   **Privacy & Security › Screen & System Audio Recording**, then quit and reopen it. Without
   this a capture would show only the wallpaper, so ClipShot asks instead of capturing.
 - **Microphone permission:** macOS asks the first time you record with **Microphone** ticked.
+- **Input Monitoring permission:** your first recording makes macOS ask. Without it, macOS keeps
+  the keys you press from ClipShot, so **Show mouse & keys** shows only mouse buttons and modifier
+  keys such as `⌘`, and the recording bar says **Mouse on, keys off**. Use **Allow keys…** on the
+  bar, or turn ClipShot on under **Privacy & Security › Input Monitoring**, then quit and reopen it.
 - **Accessibility permission:** only automatic scrolling needs it, under **Privacy & Security ›
   Accessibility**. Without it, **Auto-scroll** stays off and you scroll by hand.
 - **After updating:** a self-signed build counts as a new app, so macOS may ask for its

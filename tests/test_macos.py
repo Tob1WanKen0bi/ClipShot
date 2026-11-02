@@ -341,6 +341,7 @@ def test_recording():
     wait(500)
     behaviour = mac._send(mac._ns_window(session.bar), b"collectionBehavior", restype=mac.c_ulong)
     ok(behaviour & 1, "the bar stays when switching Spaces")
+    ok(mac.can_read_keys() and session.bar.allow_keys.isHidden(), "with Input Monitoring, no button to ask for it")
     share = mac._send(mac._ns_window(session.frame), b"sharingType", restype=mac.c_ulong)
     ok(share == 0, "the frame is hidden from screen grabs")
     session.bar.mic.setChecked(False)
@@ -578,6 +579,40 @@ def test_keys_without_permission():
     """A background job has no permissions of its own, which is closest to an app freshly installed
     on a real Mac. It watches while this test presses a key, a modifier and a mouse button."""
     mac.cg.CGPreflightListenEventAccess.restype = mac.c_bool
+    # without it: the bar says so and offers the way there, and macOS's question comes only once
+    real = mac.can_read_keys, mac.ask_to_read_keys, mac.open_privacy_settings
+    asked, opened = [], []
+    mac.can_read_keys = lambda: False
+    mac.ask_to_read_keys = lambda: asked.append(1)
+    mac.open_privacy_settings = opened.append
+    settings_store.asked_key_access = False
+    try:
+        shot = capture.grab_all()[0]
+        for _ in range(2):
+            session = recorder.RecordSession(shot, QRect(300, 200, 300, 200), settings_store, ffmpeg_path or "ffmpeg")
+            session.start()
+            wait(300)
+            bar = session.bar
+            ok(not bar.allow_keys.isHidden() and bar.allow_keys.isVisible(), "without it, the bar offers Allow keys…")
+            ok(bar.width() >= bar.sizeHint().width(), "and has room for it")
+            shown = len(asked)
+            session.discard()
+            wait(200)
+        ok(shown == 1, f"macOS's own question comes only once ({shown})")
+        bar_session = recorder.RecordSession(shot, QRect(300, 200, 300, 200), settings_store, ffmpeg_path or "ffmpeg")
+        bar_session.start()
+        wait(200)
+        bar_session.bar.allow_keys.click()
+        ok(opened == ["ListenEvent"] and len(asked) == 2, f"the button goes to the right place ({opened})")
+        bar_session.bar.set_recording()
+        ok(bar_session.bar.inputs_on.text() == "Mouse on, keys off" and bar_session.bar.allow_keys.isHidden(),
+           "and while recording, the bar says keys are off")
+        bar_session.discard()
+        wait(200)
+    finally:
+        mac.can_read_keys, mac.ask_to_read_keys, mac.open_privacy_settings = real
+        settings_store.asked_key_access = False
+
     note(f"this test's own process: listen {mac.cg.CGPreflightListenEventAccess()}, "
          f"accessibility {mac.can_post_events()}, screen {mac.has_screen_access()}")
     folder = Path(tempfile.mkdtemp())
@@ -875,6 +910,7 @@ def test_built_app():
     ok(running(), "started like any app, it keeps running")
     log = mac.log_file()
     ok(log.exists() and "--- started" in log.read_text(), f"and keeps a log ({log})")
+    ok("can read keys: False" in log.read_text(), "an app of its own has no Input Monitoring yet, and knows it")
     screenshot("app_started")
     ask()                          # a second start asks the running one for the editor
     wait(3000)

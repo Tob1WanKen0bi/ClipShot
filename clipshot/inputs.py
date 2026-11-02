@@ -158,8 +158,9 @@ class _X11Reader:
 
 
 class _MacReader:
-    """CoreGraphics answers for the whole desktop without a permission to watch the keyboard.
-    A password field hides its keys from this, which is as it should be."""
+    """CoreGraphics answers for the whole desktop. Mouse buttons and modifier keys need no
+    permission, but other keys need Input Monitoring: without it they just read as up, which
+    the recording bar says. A password field hides its keys from this, as it should."""
     BUTTONS = ((0, LEFT), (2, MIDDLE), (1, RIGHT))
     NAMES = {
         0x24: "Enter", 0x30: "Tab", 0x31: "Space", 0x33: "Backspace", 0x35: "Esc", 0x36: "Cmd",

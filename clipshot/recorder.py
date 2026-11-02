@@ -88,8 +88,18 @@ class _Bar(QWidget):
                                   "to show on the video if you choose.\nTyped text counts too, so "
                                   "don't type passwords while recording.")
         self.inputs_on.hide()
-        for w in (self.size_label, self.time, self.mic, self.mic_on, self.inputs_on, self.rec,
-                  self.cancel):
+        self.allow_keys = QPushButton("Allow keys…")
+        self.allow_keys.setToolTip("macOS keeps the keys you press from ClipShot, so a video's notes show "
+                                   "only the mouse.\nTurn ClipShot on under Privacy & Security › Input "
+                                   "Monitoring, then quit and reopen it.")
+        self.allow_keys.clicked.connect(session.allow_keys)
+        self.allow_keys.setVisible(not platform_mac.can_read_keys())
+        if not platform_mac.can_read_keys():
+            self.inputs_on.setText("Mouse on, keys off")
+            self.inputs_on.setStyleSheet("color:#ffb020;")
+            self.inputs_on.setToolTip(self.allow_keys.toolTip())
+        for w in (self.size_label, self.time, self.mic, self.mic_on, self.inputs_on, self.allow_keys,
+                  self.rec, self.cancel):
             lay.addWidget(w)
 
     def set_recording(self) -> None:
@@ -97,6 +107,7 @@ class _Bar(QWidget):
         self.mic_on.setVisible(self.mic.isChecked())
         self.mic.hide()
         self.inputs_on.show()
+        self.allow_keys.hide()
         self.time.show()
         self.rec.setText("■  Stop")
         self.cancel.setText("Discard")
@@ -158,10 +169,18 @@ class RecordSession(QObject):
         exclude_from_capture(self.bar)
         platform_mac.keep_in_every_space(self.frame)
         platform_mac.keep_in_every_space(self.bar)
+        if not platform_mac.can_read_keys() and not self.settings.asked_key_access:
+            # the first time, macOS asks by itself and has a button to the right place
+            self.settings.asked_key_access = True
+            platform_mac.ask_to_read_keys()
         if media.IS_MAC:
             print(f"recording: area {self.global_rect.getRect()}, bar {self.bar.geometry().getRect()}, "
                   f"room {self.shot.bar_area().getRect()}, scale {self.shot.dpr}, ffmpeg {self.ffmpeg}, "
-                  f"{len(self.mics)} microphones", flush=True)
+                  f"{len(self.mics)} microphones, can read keys: {platform_mac.can_read_keys()}", flush=True)
+
+    def allow_keys(self) -> None:
+        platform_mac.ask_to_read_keys()            # a new build isn't on the list yet
+        platform_mac.open_privacy_settings("ListenEvent")
 
     def _place_bar(self) -> None:
         geo = self.shot.bar_area()

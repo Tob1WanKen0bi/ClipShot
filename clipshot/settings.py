@@ -301,6 +301,14 @@ class Settings:
     def asked_screen_access(self, value: bool) -> None:
         self._set("asked_screen_access", value)
 
+    @property
+    def asked_key_access(self) -> bool:
+        return self._get("asked_key_access", False, bool)
+
+    @asked_key_access.setter
+    def asked_key_access(self, value: bool) -> None:
+        self._set("asked_key_access", value)
+
     # --- start with OS ---------------------------------------------------
     @property
     def start_with_os(self) -> bool:
