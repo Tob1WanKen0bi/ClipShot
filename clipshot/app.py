@@ -41,7 +41,6 @@ class ClipShot(QObject):
 
         self._build_tray()
         if platform_mac.IS_MAC:
-            self._build_menu_bar()
             self._starting = True
             QTimer.singleShot(2000, lambda: setattr(self, "_starting", False))
             qapp.applicationStateChanged.connect(self._on_app_state)
@@ -80,6 +79,8 @@ class ClipShot(QObject):
         self._tray_menu = menu
         self._update_tray_labels()
         self.tray.show()
+        if platform_mac.IS_MAC:
+            self._build_menu_bar()
 
     def _build_menu_bar(self) -> None:
         """Every Mac app has one, also with no window open. Qt moves the two with a role into

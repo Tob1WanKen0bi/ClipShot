@@ -67,9 +67,9 @@ class SettingsDialog(QDialog):
                       "Windows 11, turn off <i>Settings › Accessibility › Keyboard › Use the "
                       "Print screen key to open screen capture</i>.")
         if media.IS_MAC:
-            hint.setText("Press the video hotkey again to stop a recording. macOS keeps ⌘⇧3, 4 and 5 "
-                         "for its own screenshots; you can give those to ClipShot by turning them "
-                         "off in <i>System Settings › Keyboard › Keyboard Shortcuts › Screenshots</i>.")
+            hint.setText("Press the video hotkey again to stop a recording. ⌘⇧3, 4 and 5 are macOS's "
+                         "own; to use them here, turn them off in <i>System Settings › Keyboard › "
+                         "Keyboard Shortcuts › Screenshots</i>.")
         elif not media.IS_WIN:
             # no global hotkey API on Linux: the desktop runs the menu entry's actions instead
             for e in (self.hk_capture, self.hk_previous, self.hk_scroll, self.hk_video):
@@ -149,7 +149,11 @@ class SettingsDialog(QDialog):
         if media.IS_MAC:
             # the window's height was worked out before the fields had grown, which leaves too
             # little for the notes that wrap
-            self.resize(self.width(), self.layout().totalHeightForWidth(self.width()))
+            self.layout().activate()
+            for note in self.findChildren(QLabel):
+                if note.wordWrap():
+                    note.setMinimumHeight(note.heightForWidth(note.width()))
+            self.resize(self.width(), max(self.height(), self.layout().totalMinimumSize().height()))
 
     def _browse(self) -> None:
         d = QFileDialog.getExistingDirectory(self, "Save captures to", self.folder.text())

@@ -355,7 +355,7 @@ def test_recording():
         shown = index * 1000 / 30
         expected = (changed - first) * 1000
         note(f"it shows at {shown:.0f} ms, the labels would say {expected:.0f} ms: {shown - expected:+.0f} ms")
-        ok(abs(shown - expected) < 300, "labels and video line up")
+        ok(abs(shown - expected) < 100, "labels and video line up")
     panel.close()
     global recorded
     recorded = video

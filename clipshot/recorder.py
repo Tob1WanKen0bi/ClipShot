@@ -255,9 +255,9 @@ class RecordSession(QObject):
         if self._first_frame is None:
             found = media.first_frame_time(self._stderr)
             if found is not None:
-                # macOS's grabber doesn't count from the wall clock. It reports the time just
-                # after it has its first frames, so now is the closest there is.
-                self._first_frame = found if abs(found - time.time()) < 60 else time.time()
+                # macOS's grabber doesn't count from the wall clock. It reports the time once
+                # it has read its first frames, about 0.17 s worth of them.
+                self._first_frame = found if abs(found - time.time()) < 60 else time.time() - 0.17
         self._stderr = self._stderr[-4000:]
 
     def _errors(self) -> str:
