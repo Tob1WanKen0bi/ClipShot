@@ -565,12 +565,14 @@ def test_scrubby_zoom():
     for name, mods in (("⌘", Qt.ControlModifier), ("⌃", Qt.MetaModifier)):
         view.set_zoom(1.0)
         view.setFocus()
+        wait(200)                             # the scrollbars come up, which moves the picture
         at = QPoint(300, 300)
         anchor = view.mapToScene(at)
         QTest.keyPress(view, Qt.Key_Space, mods)
         QTest.mousePress(vp, Qt.LeftButton, mods, at)
-        QTest.mouseMove(vp, at - QPoint(0, 120))
-        wait(50)
+        for y in range(4, 121, 4):
+            QTest.mouseMove(vp, at - QPoint(0, y))
+            wait(8)
         ok(abs(view.zoom() - 2.0) < 0.02, f"{name} Space, dragged up: zooms in ({view.zoom():.2f})")
         drift = view.mapFromScene(anchor) - at
         ok(drift.manhattanLength() <= 2, f"around the spot pressed ({drift.x()}, {drift.y()})")
