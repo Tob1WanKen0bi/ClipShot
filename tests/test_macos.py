@@ -263,6 +263,14 @@ def test_ffmpeg():
     dlg = ffmpeg_setup.DownloadDialog()
     dlg.exec()
     ok(dlg.error is None and dlg.result_path, f"downloaded, checked and unpacked ({dlg.result_path or dlg.error})")
+    if not dlg.result_path:
+        # the refused file is gone by now: ask codesign about a copy of our own
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(["curl", "-sSL", "--max-time", "120", "-o", f"{folder}/f.zip", url])
+            subprocess.run(["unzip", "-q", f"{folder}/f.zip", "-d", folder])
+            for args in (["-dvv"], ["--verify", "--strict", "-v"]):
+                says = subprocess.run(["codesign", *args, f"{folder}/ffmpeg"], capture_output=True, text=True)
+                note(f"codesign {args}: {says.returncode} {says.stderr[:400]!r}")
     ffmpeg_path = dlg.result_path
     ok(media.managed_ffmpeg() == ffmpeg_path, "ClipShot finds it again")
     ok(ffmpeg_setup.mac_signature_ok(ffmpeg_path), "its signature names the publisher")

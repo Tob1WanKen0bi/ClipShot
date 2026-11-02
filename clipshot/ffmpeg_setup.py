@@ -73,7 +73,8 @@ def mac_release(page: str) -> str | None:
 
 def mac_signature_ok(path) -> bool:
     """Signed through Apple, by the publisher we mean to download from."""
-    rule = f'anchor apple generic and certificate leaf[subject.OU] = "{MAC_PUBLISHER}"'
+    # the "=" says this is the rule itself; without it, codesign takes it for a file holding one
+    rule = f'=anchor apple generic and certificate leaf[subject.OU] = "{MAC_PUBLISHER}"'
     return subprocess.run(["codesign", "--verify", "--strict", "-R", rule, str(path)],
                           capture_output=True, timeout=30).returncode == 0
 
