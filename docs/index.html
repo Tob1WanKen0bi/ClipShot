@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ClipShot – screenshots and screen recordings, marked up in seconds</title>
-<meta name="description" content="ClipShot takes screenshots and screen recordings with one key, then opens them in a simple editor for arrows, text, numbered steps and blurring. For Windows 11 and Linux.">
+<meta name="description" content="ClipShot takes screenshots and screen recordings with one key, then opens them in a simple editor for arrows, text, numbered steps and blurring. For Windows 11, macOS and Linux.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fbfbfc" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0e1014" media="(prefers-color-scheme: dark)">
@@ -57,6 +57,7 @@
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.5-3.2 8-7.5 9.5-4.3-1.5-7.5-5-7.5-9.5V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol>
     <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.5M9.5 10h.5M13 10h.5M16.5 10h.5M7.5 14h9"/></symbol>
     <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M5.5 5h13a1 1 0 0 1 1 1v9.5h-15V6a1 1 0 0 1 1-1zM2.5 19h19"/></symbol>
     <symbol id="i-windows" viewBox="0 0 24 24"><path d="M3.5 5.6l7-1v7h-7zM13 4.2l7.5-1.1v8.4H13zM3.5 13h7v7l-7-1zM13 13h7.5v8.4L13 20.3z"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
   </defs>
@@ -86,7 +87,7 @@
 <!-- ================================================================= hero -->
 <section class="hero" id="top">
   <div class="container">
-    <span class="eyebrow"><svg class="icon"><use href="#i-capture"/></svg>Screenshots and screen recordings for Windows and Linux</span>
+    <span class="eyebrow"><svg class="icon"><use href="#i-capture"/></svg>Screenshots and screen recordings for Windows, Mac and Linux</span>
     <h1><span class="nowrap">Capture it.</span> <span class="nowrap">Mark it up.</span><br> <span class="accent nowrap">Share it.</span></h1>
     <p class="lead">Press one key to grab any part of your screen or record a video of it.
       ClipShot opens the result in a simple editor where you add arrows, text, numbered steps and
@@ -96,7 +97,7 @@
       <a class="btn btn-secondary" href="#features">See what it can do</a>
     </div>
     <ul class="hero-meta">
-      <li><svg class="icon"><use href="#i-check"/></svg>Windows 11 and Linux</li>
+      <li><svg class="icon"><use href="#i-check"/></svg>Windows 11, macOS and Linux</li>
       <li><svg class="icon"><use href="#i-check"/></svg>No admin rights needed</li>
       <li><svg class="icon"><use href="#i-check"/></svg>Saved and copied automatically</li>
     </ul>
@@ -374,8 +375,8 @@
     <div class="section-head center">
       <span class="kicker">Get started</span>
       <h2>Set up in a few minutes</h2>
-      <p>You don't need admin rights on either system. You need a copy of the ClipShot folder,
-        and an internet connection the first time.</p>
+      <p>You don't need admin rights on Windows or Linux. You need a copy of ClipShot, and an
+        internet connection the first time.</p>
     </div>
 
     <div class="platforms">
@@ -409,6 +410,27 @@
               says so. It keeps running there even after you close the editor, so the keys always
               work. Click the icon to capture; double-click it, or start ClipShot again, to open
               the editor.</p></li>
+        </ol>
+      </article>
+
+      <article class="platform" id="mac">
+        <div class="platform-head">
+          <span class="os-mark"><svg class="icon"><use href="#i-laptop"/></svg></span>
+          <div><h3>macOS</h3><p>macOS 12 or newer. The disk image is made for Apple Silicon.</p></div>
+        </div>
+        <ol class="steps">
+          <li><strong>Install it</strong>
+            <p>Open <code>ClipShot-macOS-arm64.dmg</code> and drag ClipShot to Applications. To build it
+              yourself on a Mac, run <code>bash build-mac.sh</code>.</p></li>
+          <li><strong>Open it the first time</strong>
+            <p>ClipShot isn't signed with an Apple developer ID, so macOS refuses it once. Open
+              <em>System Settings › Privacy &amp; Security</em> and choose <em>Open Anyway</em>.</p></li>
+          <li><strong>Let it see the screen</strong>
+            <p>Your first capture makes macOS ask. Turn ClipShot on under <em>Privacy &amp; Security ›
+              Screen &amp; System Audio Recording</em>, then quit and reopen it.</p></li>
+          <li><strong>Find it in the menu bar</strong>
+            <p>Press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>1</kbd> to capture, or click the icon for its menu.
+              Clicking ClipShot in the Dock opens the editor.</p></li>
         </ol>
       </article>
 
@@ -449,9 +471,11 @@
         <div>
           <p><strong>Videos need ffmpeg, and ClipShot fetches it for you.</strong> The first time you
             record or export a video, it offers to download it: about 115&nbsp;MB on Windows, 150&nbsp;MB
-            on Linux, from the builds linked on ffmpeg.org. It checks the download and keeps it in its
-            own folder, so no admin rights are needed.</p>
-          <p>Already have ffmpeg (for example from <code>winget install Gyan.FFmpeg</code>)? Then that one is used.</p>
+            on Linux, from the builds linked on ffmpeg.org; about 30&nbsp;MB on macOS, from
+            ffmpeg.martin-riedl.de. It checks the download and keeps it in its own folder, so no admin
+            rights are needed.</p>
+          <p>Already have ffmpeg (for example from <code>winget install Gyan.FFmpeg</code> or
+            <code>brew install ffmpeg</code>)? Then that one is used.</p>
         </div>
       </div>
       <div class="note neutral">
@@ -667,6 +691,7 @@
             </tbody>
           </table>
         </div>
+        <p class="muted" style="margin-top:12px;font-size:.93rem">On a Mac the defaults are <kbd>⌘</kbd><kbd>⇧</kbd><kbd>1</kbd>, <kbd>2</kbd>, <kbd>7</kbd> and <kbd>8</kbd>, in this order, and elsewhere on this page <kbd>Ctrl</kbd> means <kbd>⌘</kbd> and <kbd>Alt</kbd> means <kbd>⌥</kbd>.</p>
         <p class="muted" style="margin-top:12px;font-size:.93rem">Change them in <a href="#settings">Settings</a>. On Linux you assign keys in KDE instead (see <a href="#linux">Get started</a>).</p>
       </div>
 
@@ -843,6 +868,14 @@
         </div>
       </details>
       <details class="card">
+        <summary>On a Mac, my capture shows only the wallpaper, or ClipShot keeps asking for permission</summary>
+        <div class="card-body">
+          <p>Turn ClipShot on under <em>System Settings › Privacy &amp; Security › Screen &amp; System Audio
+            Recording</em>, then quit and reopen it. After installing a new version, macOS may treat it as
+            a new app: remove the old ClipShot from that list with <em>–</em> and allow the new one.</p>
+        </div>
+      </details>
+      <details class="card">
         <summary>Where are my screenshots and videos?</summary>
         <div class="card-body">
           <p>In <code>Pictures\ClipShot</code> (on Linux <code>~/Pictures/ClipShot</code>), unless
@@ -964,10 +997,11 @@
   <div class="container footer-inner">
     <div>
       <a class="brand" href="#top"><img src="assets/logo.png" alt="" width="34" height="34">ClipShot</a>
-      <p>Screenshots and screen recordings for Windows 11 and Linux, with an editor for arrows, text,
+      <p>Screenshots and screen recordings for Windows 11, macOS and Linux, with an editor for arrows, text,
         steps and blurring. Built with Python and Qt.</p>
       <p class="footer-legal">Free software under the GNU GPL, version 3 or later. Windows is a
-        trademark of Microsoft Corporation. ClipShot is not affiliated with Microsoft.</p>
+        trademark of Microsoft Corporation; Mac and macOS are trademarks of Apple Inc. ClipShot is not
+        affiliated with either company.</p>
     </div>
     <ul class="footer-links">
       <li><a href="#features">Features</a></li>

@@ -250,7 +250,11 @@ def give_back_focus() -> None:
 
 
 def _ns_window(widget):
-    """On macOS a window id is the NSView."""
+    """On macOS a window id is the NSView. A message to nothing does nothing, so a window of Qt's
+    test platform, which has no NSView, is simply left alone."""
+    from PySide6.QtGui import QGuiApplication
+    if QGuiApplication.platformName() != "cocoa":
+        return None
     return _send(int(widget.winId()), b"window", restype=c_void_p)
 
 

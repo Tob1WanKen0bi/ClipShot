@@ -9,8 +9,10 @@ system-wide, so no admin rights are needed.
 - Linux (x86-64 and ARM64): BtbN's static build from GitHub (also linked from ffmpeg.org),
   which has what recording needs (x11grab, PulseAudio, H.264) and runs on glibc 2.28+,
   e.g. Rocky Linux 8 and 9.
-- macOS (Apple Silicon and Intel): Martin Riedl's signed static build (linked from ffmpeg.org).
-  Its "latest" links don't cover this file, so the newest release is read from its page.
+- macOS (Apple Silicon and Intel): Martin Riedl's static build. ffmpeg.org's only link for a Mac
+  is to builds for Intel. The checksum comes from the same site as the file, so the build's
+  Apple signature must also name its publisher. The site's "latest" links don't cover this
+  file, so the newest release is read from its page.
 """
 from __future__ import annotations
 
@@ -38,6 +40,7 @@ LINUX_BUILD = {"x86_64": "linux64", "amd64": "linux64", "aarch64": "linuxarm64",
                "arm64": "linuxarm64"}.get(platform.machine().lower())
 MAC_SITE = "https://ffmpeg.martin-riedl.de"
 MAC_ARCH = {"arm64": "arm64", "x86_64": "amd64"}.get(platform.machine().lower())
+MAC_PUBLISHER = "KU3N25YGLU"                        # Apple's id for "Martin Riedl"
 if media.IS_WIN:
     CHECKSUM_URL = WIN_URL + ".sha256"
     SOURCE, SIZE_HINT = "gyan.dev", "about 115 MB"
@@ -66,6 +69,13 @@ def mac_release(page: str) -> str | None:
     pattern = rf'/download/macos/{MAC_ARCH}/(\d+)_\d[\d.]*/ffmpeg\.zip(?=")'
     best = max(re.finditer(pattern, page), key=lambda m: int(m.group(1)), default=None)
     return MAC_SITE + best.group(0) if best else None
+
+
+def mac_signature_ok(path) -> bool:
+    """Signed through Apple, by the publisher we mean to download from."""
+    rule = f'anchor apple generic and certificate leaf[subject.OU] = "{MAC_PUBLISHER}"'
+    return subprocess.run(["codesign", "--verify", "--strict", "-R", rule, str(path)],
+                          capture_output=True, timeout=30).returncode == 0
 
 
 def pick_build(checksums: str, url: str = "") -> tuple[str, str] | None:
@@ -313,6 +323,9 @@ class DownloadDialog(QDialog):
             with z.open(member) as src, open(self.new, "wb") as dst:
                 shutil.copyfileobj(src, dst, 1 << 20)
         os.chmod(self.new, 0o755)
+        if not mac_signature_ok(self.new):
+            self.new.unlink(missing_ok=True)
+            raise ValueError("The download isn't signed by its publisher.")
 
     def _untar(self) -> None:
         """Only bin/ffmpeg and the licence come out, written by us: nothing in the archive

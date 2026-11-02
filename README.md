@@ -2,9 +2,10 @@
 
 A free screenshot and screen-recording tool with a simple editor for marking up your captures.
 Screenshots are saved as PNG and recordings as MP4, which you can export as MP4 or GIF. Built with
-Python and Qt (PySide6). It runs on Windows 11 (first priority) and on Linux (set up for Rocky
-Linux 9 with KDE Plasma; see [Linux](#linux-rocky-linux-9-with-kde-plasma)). ClipShot is free
-software under the GPL; see [License](#license).
+Python and Qt (PySide6). It runs on Windows 11 (first priority), on macOS 12 or newer (see
+[macOS](#macos)) and on Linux (set up for Rocky Linux 9 with KDE Plasma; see
+[Linux](#linux-rocky-linux-9-with-kde-plasma)). ClipShot is free software under the GPL; see
+[License](#license).
 
 ClipShot used to be called ScreenSnap. On its first start it takes over ScreenSnap's settings,
 editable annotations and downloaded ffmpeg, renames `Pictures\ScreenSnap` to `Pictures\ClipShot`
@@ -21,6 +22,7 @@ build.bat onefile  :: builds dist\ClipShot.exe, a single file to copy to another
 ```sh
 bash install-linux.sh   # Linux (made for Rocky Linux 9 + KDE): sets it up, adds a menu entry
 ./run.sh                # Linux, from source
+bash build-mac.sh       # macOS, on a Mac: builds dist/ClipShot.app and a .dmg
 ```
 
 ClipShot starts minimised to the system tray, with a short notice, so the hotkeys work right
@@ -31,11 +33,13 @@ middle- or double-click it to open the editor.
 
 Video recording and export use **ffmpeg**. If it isn't installed, ClipShot offers to download
 it the first time you record or export a video: on Windows about 115 MB from gyan.dev, on Linux
-about 150 MB of BtbN's static build from GitHub (both linked from ffmpeg.org). It checks the
-download's SHA-256 and keeps ffmpeg in its own folder, `%LOCALAPPDATA%\ClipShot\ClipShot\ffmpeg`
-(`~/.local/share/ClipShot/ClipShot/ffmpeg` on Linux), so no admin rights are needed. An
-ffmpeg you installed yourself (for example with `winget install Gyan.FFmpeg`) is used instead,
-and Settings can point to a specific one.
+about 150 MB of BtbN's static build from GitHub (both linked from ffmpeg.org), on macOS about
+30 MB of Martin Riedl's signed build from ffmpeg.martin-riedl.de. It checks the download's
+SHA-256 (on macOS also the signature) and keeps ffmpeg in its own folder,
+`%LOCALAPPDATA%\ClipShot\ClipShot\ffmpeg` (`~/.local/share/ClipShot/ClipShot/ffmpeg` on Linux,
+`~/Library/Application Support/ClipShot/ClipShot/ffmpeg` on macOS), so no admin rights are
+needed. An ffmpeg you installed yourself (for example with `winget install Gyan.FFmpeg` or
+`brew install ffmpeg`) is used instead, and Settings can point to a specific one.
 
 ## Capturing
 
@@ -140,6 +144,41 @@ covered can be recovered from it. The editable layers are kept privately in
 Linux). They are matched to the PNG by its contents, so renaming or moving the file keeps it
 editable. If another program changes the PNG, it opens as a flat image.
 
+## macOS
+
+Open `ClipShot-macOS-arm64.dmg` and drag ClipShot to Applications. The disk image comes from the
+[macOS workflow](.github/workflows/macos.yml) on GitHub, or from `bash build-mac.sh` on a Mac
+with Python 3.10 or newer. A build only runs on the kind of processor it was made on.
+
+- **First start:** ClipShot isn't signed with an Apple developer ID, so macOS refuses it once.
+  Open **System Settings › Privacy & Security** and choose **Open Anyway**.
+- **Screen recording permission:** the first capture makes macOS ask. Turn ClipShot on under
+  **Privacy & Security › Screen & System Audio Recording**, then quit and reopen it. Without
+  this a capture would show only the wallpaper, so ClipShot asks instead of capturing.
+- **Microphone permission:** macOS asks the first time you record with **Microphone** ticked.
+- **Accessibility permission:** only automatic scrolling needs it, under **Privacy & Security ›
+  Accessibility**. Without it, **Auto-scroll** stays off and you scroll by hand.
+- **After updating:** a self-signed build counts as a new app, so macOS may ask for its
+  permissions again. If a capture still shows only the wallpaper, remove the old ClipShot entry
+  from the list with `–` and allow the new one.
+
+| Default keys | |
+|---|---|
+| `⌘⇧1` | Capture a region or window |
+| `⌘⇧2` | Capture the same area as the last screenshot |
+| `⌘⇧7` | Scrolling capture |
+| `⌘⇧8` | Record a video; press again to stop |
+
+They need no permission and can be changed in Settings. `⌘⇧3`, `4` and `5` stay macOS's own unless
+you turn them off under **System Settings › Keyboard › Keyboard Shortcuts › Screenshots**.
+
+Everywhere else in this README, read `Ctrl` as `⌘` Command and `Alt` as `⌥` Option; the `delete`
+key also deletes. The tray is the icon in the menu bar: clicking it opens its menu, and clicking
+ClipShot in the Dock opens the editor. Hovering highlights whole windows, not the parts inside
+them, and a recording stays on one display. Settings live in
+`~/Library/Preferences/com.clipshot.ClipShot.plist`, and editable annotations in
+`~/Library/Application Support/ClipShot/ClipShot/edits`.
+
 ## Linux (Rocky Linux 9 with KDE Plasma)
 
 Copy or clone the folder, then run once:
@@ -196,4 +235,5 @@ libraries inside Qt Multimedia (LGPL-2.1 or later), Python and NumPy.
 [licenses/THIRD-PARTY-NOTICES.md](licenses/THIRD-PARTY-NOTICES.md) lists them with their licences
 and sources; `build.bat` puts all the licence texts next to the `.exe`, so share them with it.
 
-Windows is a trademark of Microsoft Corporation. ClipShot is not affiliated with Microsoft.
+Windows is a trademark of Microsoft Corporation; Mac and macOS are trademarks of Apple Inc.
+ClipShot is not affiliated with either company.

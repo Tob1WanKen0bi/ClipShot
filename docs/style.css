@@ -357,6 +357,7 @@ section.alt { background: var(--bg-alt); border-block: 1px solid var(--border); 
 .platform-head p { margin: 0; color: var(--muted); font-size: 0.93rem; }
 .os-mark { display: inline-grid; place-items: center; width: 46px; height: 46px; border-radius: 12px; background: var(--bg-alt); color: var(--text); flex: none; }
 .os-mark svg { width: 24px; height: 24px; }
+#mac { grid-column: 1 / -1; }
 @media (max-width: 900px) { .platforms { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) { .platform { padding: 22px 18px; } }
 

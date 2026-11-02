@@ -265,6 +265,8 @@ def test_ffmpeg():
     ok(dlg.error is None and dlg.result_path, f"downloaded, checked and unpacked ({dlg.result_path or dlg.error})")
     ffmpeg_path = dlg.result_path
     ok(media.managed_ffmpeg() == ffmpeg_path, "ClipShot finds it again")
+    ok(ffmpeg_setup.mac_signature_ok(ffmpeg_path), "its signature names the publisher")
+    ok(not ffmpeg_setup.mac_signature_ok("/bin/ls"), "and somebody else's wouldn't do")
     version = subprocess.run([ffmpeg_path, "-hide_banner", "-version"], capture_output=True, text=True).stdout
     note(version.splitlines()[0])
     encoders = subprocess.run([ffmpeg_path, "-hide_banner", "-encoders"], capture_output=True, text=True).stdout

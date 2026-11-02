@@ -20,5 +20,5 @@ GitHub page.
 
 **ffmpeg program.** For recording and exporting videos, ClipShot can download the ffmpeg
 program the first time it is needed (from gyan.dev on Windows, from BtbN's builds on GitHub on
-Linux). It is not part of ClipShot's download; it comes from those publishers under its own
+Linux, from ffmpeg.martin-riedl.de on macOS). It is not part of ClipShot's download; it comes from those publishers under its own
 licence (GPL-3.0), which is saved in the same folder.
