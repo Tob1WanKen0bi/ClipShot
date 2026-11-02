@@ -6,8 +6,9 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QCursor, QImage, QPainter, QPainterPath, QPen, \
     QPixmap, QPointingDevice, QTransform
-from PySide6.QtWidgets import QGraphicsView
+from PySide6.QtWidgets import QApplication, QGraphicsView
 
+from ..theme import IS_MAC
 from .commands import AddCommand, MoveCommand, RemoveCommand, StateCommand
 from .items import BlurItem, EllipseItem, LineItem, RectItem, StepItem, StrokeItem, TextItem
 
@@ -22,6 +23,10 @@ TOOL_KEYS = {Qt.Key_V: "select", Qt.Key_B: "pen", Qt.Key_H: "highlighter", Qt.Ke
 # tools whose colour the Alt colour picker sets
 COLOR_TOOLS = {"pen", "highlighter", "arrow", "line", "rect", "ellipse", "text", "step"}
 BRUSH_TOOLS = {"pen", "highlighter"}       # these show a cursor circle the size of the brush
+SCRUB_DOUBLE_PX = 120              # scrubby zoom: dragging this far doubles or halves the zoom
+# held with Space for it. On a Mac Qt calls ⌘ "Control", and ⌘Space is Spotlight's unless Space
+# is pressed first, so ⌃ ("Meta" to Qt) works there too
+SCRUB_KEYS = Qt.ControlModifier | Qt.MetaModifier if IS_MAC else Qt.ControlModifier
 CROP_EDGES = [("l", "t"), ("t",), ("r", "t"), ("r",), ("r", "b"), ("b",), ("l", "b"), ("l",)]
 
 
@@ -83,6 +88,7 @@ class CanvasView(QGraphicsView):
         self._erase_last: QPoint | None = None
         self._pan: QPoint | None = None
         self._space = False
+        self._scrub: tuple[QPoint, float, QPointF] | None = None     # pressed at, zoom, scene point
         self.crop_rect: QRectF | None = None
         self._crop_drag = None       # ("new", origin) | ("move", offset) | ("edge", index)
         self._eraser_cursor = _eraser_cursor()
@@ -144,6 +150,14 @@ class CanvasView(QGraphicsView):
     def zoom_by(self, factor: float) -> None:
         self.set_zoom(self.zoom() * factor)
 
+    def _scrub_to(self, pos: QPoint) -> None:
+        """Up zooms in, down zooms out, and what was under the pen when it came down stays there."""
+        start, zoom, anchor = self._scrub
+        self.set_zoom(zoom * 2 ** ((start.y() - pos.y()) / SCRUB_DOUBLE_PX))
+        off = self.mapFromScene(anchor) - start
+        self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() + off.x())
+        self.verticalScrollBar().setValue(self.verticalScrollBar().value() + off.y())
+
     def fit(self) -> None:
         r = QRectF(self.editor.base_rect())
         if self.crop_rect is not None:
@@ -181,6 +195,9 @@ class CanvasView(QGraphicsView):
         self.viewport().update()
 
     def _update_cursor(self, view_pos: QPoint | None) -> None:
+        if self._scrub is not None or (self._space and QApplication.keyboardModifiers() & SCRUB_KEYS):
+            self.viewport().setCursor(Qt.SizeVerCursor)
+            return
         if self._space or self._pan is not None:
             self.viewport().setCursor(Qt.ClosedHandCursor if self._pan else Qt.OpenHandCursor)
             return
@@ -404,6 +421,10 @@ class CanvasView(QGraphicsView):
             return
         pos = e.position().toPoint()
         sp = self.mapToScene(pos)
+        if e.button() == Qt.LeftButton and self._space and e.modifiers() & SCRUB_KEYS:
+            self._scrub = (pos, self.zoom(), sp)
+            self._update_cursor(pos)
+            return
         if e.button() == Qt.MiddleButton or (e.button() == Qt.LeftButton and self._space):
             self._pan = pos
             self._update_cursor(pos)
@@ -511,6 +532,9 @@ class CanvasView(QGraphicsView):
         if self._wt_erasing:
             self._erase(pos)
             return
+        if self._scrub is not None:
+            self._scrub_to(pos)
+            return
         if self._pan is not None:
             d = pos - self._pan
             self._pan = pos
@@ -547,6 +571,10 @@ class CanvasView(QGraphicsView):
         if self._pen_busy():
             return
         pos = e.position().toPoint()
+        if self._scrub is not None and e.button() == Qt.LeftButton:
+            self._scrub = None
+            self._update_cursor(pos)
+            return
         if self._pan is not None and e.button() in (Qt.MiddleButton, Qt.LeftButton):
             self._pan = None
             self._update_cursor(pos)
@@ -659,6 +687,9 @@ class CanvasView(QGraphicsView):
             self._space = True
             self._update_cursor(None)
             return
+        if key in (Qt.Key_Control, Qt.Key_Meta) and self._space:
+            self._update_cursor(None)
+            return
         if key == Qt.Key_Alt:
             self._picking = True         # hold Alt for the colour picker, like Photoshop
             self._update_cursor(None)
@@ -691,6 +722,9 @@ class CanvasView(QGraphicsView):
             self._space = False
             self._update_cursor(None)
             return
+        if e.key() in (Qt.Key_Control, Qt.Key_Meta) and self._space:
+            self._update_cursor(None)
+            return
         if e.key() == Qt.Key_Alt:
             self._picking = False
             self._update_cursor(None)
@@ -700,8 +734,9 @@ class CanvasView(QGraphicsView):
 
     def focusOutEvent(self, e) -> None:
         # keys released in another window never reach us
-        if self._space or self._picking:
+        if self._space or self._picking or self._scrub is not None:
             self._space = self._picking = False
+            self._scrub = None
             self._update_cursor(None)
         super().focusOutEvent(e)
 

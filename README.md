@@ -110,7 +110,9 @@ Other controls:
 - **Combining images:** drag a capture from the tray (or an image file from Explorer) onto the
   canvas, or paste one with `Ctrl+V`. It becomes an object you can move and resize. The corners
   keep the aspect ratio; hold `Shift` to stretch.
-- **Zoom and pan:** `Ctrl+wheel` zooms. Hold `Space` and drag, or drag with the middle mouse button, to pan.
+- **Zoom and pan:** `Ctrl+wheel` zooms. Hold `Ctrl+Space` and drag up or down, with the pen or the
+  mouse, to zoom in or out around that spot. Hold `Space` and drag, or drag with the middle mouse
+  button, to pan.
 - **Drag out:** the ✥ button lets you drag the capture straight into chat, email or Explorer.
 - **Auto-save:** edits are written back to the PNG automatically when you close the editor or
   switch to another capture. You can turn this off in Settings.
@@ -171,6 +173,8 @@ with Python 3.10 or newer. A build only runs on the kind of processor it was mad
 
 They need no permission and can be changed in Settings. `⌘⇧3`, `4` and `5` stay macOS's own unless
 you turn them off under **System Settings › Keyboard › Keyboard Shortcuts › Screenshots**.
+
+`⌘Space` opens Spotlight, so to zoom by dragging, press `Space` first and then `⌘`, or use `⌃Space`.
 
 Everywhere else in this README, read `Ctrl` as `⌘` Command and `Alt` as `⌥` Option; the `delete`
 key also deletes. The tray is the icon in the menu bar: clicking it opens its menu, and clicking
