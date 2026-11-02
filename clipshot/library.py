@@ -13,7 +13,7 @@ from PySide6.QtGui import (QColor, QDesktopServices, QIcon, QImage, QImageReader
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QInputDialog, QListWidget,
                                QListWidgetItem, QMenu, QMessageBox)
 
-from . import document, icons, media
+from . import document, icons, inputs, media
 
 THUMB = QSize(120, 76)
 TRAY_LIMIT = 20
@@ -304,7 +304,9 @@ class CaptureList(QListWidget):
     def _delete(self, paths: list[Path]) -> None:
         self.deleted.emit(paths)                 # lets the editor release the file first
         for p in paths:
-            if not media.is_video(p):
+            if media.is_video(p):
+                inputs.forget(p)
+            else:
                 document.forget_file(p)
             QFile.moveToTrash(str(p))
         self.refresh()

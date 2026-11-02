@@ -1,11 +1,13 @@
 """Video page of the editor: play a recording, trim it, export it as MP4 or GIF."""
 from __future__ import annotations
 
+import shutil
+import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QProcess, QRectF, QSize, Qt, QUrl, Signal
-from PySide6.QtGui import QPainter, QPalette, QPen
-from PySide6.QtWidgets import (QBoxLayout, QComboBox, QFileDialog, QHBoxLayout, QLabel,
+from PySide6.QtCore import QEvent, QPointF, QProcess, QRectF, QSize, QSizeF, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QPainter, QPalette, QPen
+from PySide6.QtWidgets import (QBoxLayout, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel,
                                QMessageBox, QProgressDialog, QPushButton, QSizePolicy,
                                QToolButton, QVBoxLayout, QWidget)
 
@@ -16,7 +18,7 @@ try:
 except ImportError:          # PySide6-Addons missing: export still works, no preview
     HAVE_PLAYER = False
 
-from .. import ffmpeg_setup, icons, media
+from .. import ffmpeg_setup, icons, inputs, media
 
 GIF_WIDTHS = [("Original size", 0), ("1280 px wide", 1280), ("960 px wide", 960),
               ("800 px wide", 800), ("640 px wide", 640), ("480 px wide", 480)]
@@ -133,6 +135,46 @@ class HintLabel(QLabel):
                                   text, self.foregroundRole())
 
 
+class InputBadge(QWidget):
+    """The mouse buttons and keys over the playing video. A native window of its own, because
+    the video plays in one, which would cover an ordinary widget. Its corners stay square:
+    cut off with a mask, they leave stray pixels on a paused video, which doesn't redraw."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_NativeWindow)
+        self.setAttribute(Qt.WA_DontCreateNativeAncestors)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.text = ""
+        self._font = self.font()
+        self._placed = None
+        self.hide()
+
+    def show_on(self, text: str, video: QSize) -> None:
+        """Place the label as an export of a video of this size would have it."""
+        placed = (text, video, self.parentWidget().size())
+        if placed == self._placed and self.isVisible():
+            return                     # called for every frame
+        self._placed = placed
+        area = QSizeF(video).scaled(QSizeF(self.parentWidget().size()), Qt.KeepAspectRatio)
+        scale = area.height() / max(1, video.height())
+        font, size, margin = inputs.badge_layout(text, video)
+        self._font = font
+        self._font.setPixelSize(max(6, round(font.pixelSize() * scale)))
+        self.text = text
+        w, h = round(size.width() * scale), round(size.height() * scale)
+        bottom = (self.parentWidget().height() + area.height()) / 2 - margin * scale
+        self.setGeometry(round((self.parentWidget().width() - w) / 2), round(bottom - h), w, h)
+        self.show()
+        self.raise_()
+        self.update()
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(inputs.BADGE_COLOR))
+        inputs.paint_badge(p, QRectF(self.rect()), self.text, self._font)
+
+
 class VideoPage(QWidget):
     exported = Signal(Path)
 
@@ -142,6 +184,8 @@ class VideoPage(QWidget):
         self.path: Path | None = None
         self._primed = False
         self._span: tuple[float, float] | None = None     # frame on screen, in ms
+        self.inputs_log: inputs.Log | None = None
+        self._overlay_dir: str | None = None
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 16, 16, 10)
         lay.setSpacing(10)
@@ -159,8 +203,11 @@ class VideoPage(QWidget):
             self.player.playbackStateChanged.connect(self._state)
             self.player.mediaStatusChanged.connect(self._status)
             lay.addWidget(self.screen, 1)
+            self.badge = InputBadge(self.screen)
+            self.screen.installEventFilter(self)     # the badge follows the video's size
         else:
             self.player = None
+            self.badge = None
             note = QLabel("Install PySide6-Addons to preview videos here.\n"
                           "Trimming and exporting still work.")
             note.setAlignment(Qt.AlignCenter)
@@ -199,10 +246,20 @@ class VideoPage(QWidget):
         row2.addWidget(set_in)
         row2.addWidget(set_out)
         row2.addWidget(reset)
+        settings = editor.settings
+        self.show_inputs = QCheckBox("Show mouse && keys")
+        self.show_inputs.setToolTip("Show the mouse buttons and keys pressed during this "
+                                    "recording.\nExports include them while this is on; the "
+                                    "recording itself never changes.")
+        self.show_inputs.setFocusPolicy(Qt.NoFocus)
+        self.show_inputs.setChecked(settings.show_inputs)
+        self.show_inputs.hide()
+        self.show_inputs.toggled.connect(self._show_inputs_toggled)
+        row2.addSpacing(8)
+        row2.addWidget(self.show_inputs)
         row2.addSpacing(8)
         row2.addWidget(self.trim_label)
         row2.addStretch(1)
-        settings = editor.settings
         self.gif_fps = QComboBox()
         for f in GIF_FPS:
             self.gif_fps.addItem(f"{f} fps", f)
@@ -251,6 +308,11 @@ class VideoPage(QWidget):
         super().resizeEvent(e)
         self._fit_controls()
 
+    def eventFilter(self, watched, e) -> bool:
+        if watched is self.screen and e.type() == QEvent.Resize:
+            self._refresh_badge()
+        return super().eventFilter(watched, e)
+
     def _fit_controls(self) -> None:
         m = self.layout().contentsMargins()
         room = self.width() - m.left() - m.right()
@@ -275,6 +337,9 @@ class VideoPage(QWidget):
         self._span = None
         self.timeline.set_duration(0)
         self.timeline.set_position(0)
+        self.inputs_log = inputs.load(path)
+        self.show_inputs.setVisible(self.inputs_log is not None and bool(self.inputs_log.segments))
+        self._refresh_badge()
         if self.player is not None:      # without a player, exports cover the whole video
             self.player.setSource(QUrl.fromLocalFile(str(path)))
 
@@ -284,6 +349,8 @@ class VideoPage(QWidget):
             self.player.stop()
             self.player.setSource(QUrl())
         self.path = None
+        self.inputs_log = None
+        self._refresh_badge()
 
     # ------------------------------------------------------------ playback
     def toggle_play(self) -> None:
@@ -310,6 +377,24 @@ class VideoPage(QWidget):
     def _frame_shown(self, frame) -> None:
         if frame.isValid() and frame.endTime() > frame.startTime() >= 0:
             self._span = (frame.startTime() / 1000, frame.endTime() / 1000)
+            self._refresh_badge()
+
+    def _inputs_on(self) -> bool:
+        return self.inputs_log is not None and self.show_inputs.isChecked()
+
+    def _refresh_badge(self) -> None:
+        if self.badge is None:
+            return
+        start = self._span[0] if self._span else 0
+        text = self.inputs_log.text_at(start) if self._inputs_on() else ""
+        if text:
+            self.badge.show_on(text, self.inputs_log.video)
+        else:
+            self.badge.hide()
+
+    def _show_inputs_toggled(self, on: bool) -> None:
+        self.editor.settings.show_inputs = on
+        self._refresh_badge()
 
     def step(self, frames: int = 0, ms: int = 0) -> None:
         """Pause and move by whole frames (arrow keys) or by milliseconds (Shift+arrows)."""
@@ -434,12 +519,16 @@ class VideoPage(QWidget):
         tl = self.timeline
         start = tl.trim_in
         end = tl.trim_out if tl.duration else 24 * 3600 * 1000
+        overlay = None
+        if self._inputs_on():
+            self._overlay_dir = tempfile.mkdtemp(prefix="clipshot-")
+            overlay = self.inputs_log.write_overlay(Path(self._overlay_dir), start, end)
         if kind == "gif":
             args = media.export_gif_args(ffmpeg, self.path, out, start, end,
                                          fps=self.gif_fps.currentData(),
-                                         width=self.gif_width.currentData())
+                                         width=self.gif_width.currentData(), overlay=overlay)
         else:
-            args = media.export_mp4_args(ffmpeg, self.path, out, start, end)
+            args = media.export_mp4_args(ffmpeg, self.path, out, start, end, overlay=overlay)
         if self.player is not None:
             self.player.pause()
         self._run(args, out, end - start if tl.duration else 0)
@@ -464,6 +553,9 @@ class VideoPage(QWidget):
 
         def done(code: int, _status) -> None:
             dlg.reset()
+            if self._overlay_dir is not None:
+                shutil.rmtree(self._overlay_dir, ignore_errors=True)
+                self._overlay_dir = None
             if dlg.wasCanceled():
                 out.unlink(missing_ok=True)
                 return

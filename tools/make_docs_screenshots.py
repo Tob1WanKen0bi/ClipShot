@@ -36,7 +36,7 @@ app = QApplication(sys.argv[:1])
 app.setApplicationName("ClipShot")
 app.setOrganizationName("ClipShot")
 
-from clipshot import capture, document, icons, media, recorder, scrolling, theme  # noqa: E402
+from clipshot import capture, document, icons, inputs, media, recorder, scrolling, theme  # noqa: E402
 from clipshot.editor import EditorWindow  # noqa: E402
 from clipshot.editor.window import StylePopup  # noqa: E402
 from clipshot.settings import Settings  # noqa: E402
@@ -600,6 +600,7 @@ def shot_video(ed: EditorWindow, video_path: Path, frame: QImage) -> None:
     v.timeline.set_position(5_400)
     v._trimmed(1_800, 11_600)
     v.time.setText("00:05 / 00:14")
+    v.show_inputs.show()
     ed.path_label.setText(f"{SHOWN_FOLDER}\\{video_path.name}")
     ed.resize(*EDITOR_SIZE)
     settle(0.3)
@@ -616,6 +617,14 @@ def shot_video(ed: EditorWindow, video_path: Path, frame: QImage) -> None:
     p = painter(img)
     p.fillRect(area, QColor("black"))
     p.drawImage(target, frame)
+    # the label, like the video's frame, is another native window a widget grab can't see
+    text = "Alt + Left Mouse"
+    font, label, margin = inputs.badge_layout(text, frame.size())
+    scale = target.height() / frame.height()
+    font.setPixelSize(round(font.pixelSize() * scale))
+    label = QRectF(0, 0, label.width() * scale, label.height() * scale)
+    label.moveCenter(QPointF(target.center().x(), target.bottom() - margin * scale - label.height() / 2))
+    inputs.paint_badge(p, label, text, font)
     p.end()
     save(img, "video-editor.webp")
 
@@ -690,7 +699,7 @@ def shot_record(desk: QImage, mapped: dict[str, QRectF]) -> QImage:
     frame = offscreen(recorder._Frame(rect))
     fake = SimpleNamespace(w=rect.width() * DPR, h=rect.height() * DPR,
                            toggle=lambda: None, discard=lambda: None)
-    bar = offscreen(recorder._Bar(fake, True, True))
+    bar = offscreen(recorder._Bar(fake, True, True, False))
     bar.adjustSize()
     bar.show()
     settle()

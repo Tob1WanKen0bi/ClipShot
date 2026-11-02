@@ -83,6 +83,14 @@ class Settings:
         self._set("autosave_edits", value)
 
     @property
+    def always_on_top(self) -> bool:
+        return self._get("always_on_top", False, bool)
+
+    @always_on_top.setter
+    def always_on_top(self, value: bool) -> None:
+        self._set("always_on_top", value)
+
+    @property
     def theme(self) -> str:
         return self._get("theme", "system")
 
@@ -114,6 +122,15 @@ class Settings:
     @record_mic.setter
     def record_mic(self, value: bool) -> None:
         self._set("record_mic", value)
+
+    @property
+    def record_inputs(self) -> bool:
+        """Note the mouse buttons and keys pressed while recording, to show them on the video."""
+        return self._get("record_inputs", False, bool)
+
+    @record_inputs.setter
+    def record_inputs(self, value: bool) -> None:
+        self._set("record_inputs", value)
 
     @property
     def mic_device(self) -> str:
@@ -247,6 +264,15 @@ class Settings:
     @gif_width.setter
     def gif_width(self, value: int) -> None:
         self._set("video/gif_width", int(value))
+
+    @property
+    def show_inputs(self) -> bool:
+        """Show the mouse buttons and keys on a video that has them, and in its exports."""
+        return self._get("video/show_inputs", True, bool)
+
+    @show_inputs.setter
+    def show_inputs(self, value: bool) -> None:
+        self._set("video/show_inputs", value)
 
     # --- helpers ---------------------------------------------------------
     def new_capture_path(self, suffix: str = ".png") -> Path:

@@ -6,13 +6,14 @@ Windows, so they never show up in the video.
 """
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QElapsedTimer, QObject, QProcess, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QWidget
 
-from . import media, platform_win
+from . import inputs, media, platform_win
 from .capture import BAR_WINDOW, ScreenShot, shape_as_frame
 
 READY, RECORDING, STOPPING = "ready", "recording", "stopping"
@@ -44,7 +45,8 @@ class _Frame(QWidget):
 
 
 class _Bar(QWidget):
-    def __init__(self, session: "RecordSession", mic_available: bool, mic_on: bool) -> None:
+    def __init__(self, session: "RecordSession", mic_available: bool, mic_on: bool,
+                 inputs_on: bool) -> None:
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | BAR_WINDOW)
         self.setWindowTitle("ClipShot – recording")
         self.setStyleSheet(
@@ -71,6 +73,13 @@ class _Bar(QWidget):
         self.mic.setChecked(mic_on and mic_available)
         self.mic.setToolTip("Record sound from your microphone" if mic_available
                             else "No microphone found")
+        self.inputs = QCheckBox("Mouse && keys")
+        self.inputs.setEnabled(inputs.available())
+        self.inputs.setChecked(inputs_on and self.inputs.isEnabled())
+        self.inputs.setToolTip("Note which mouse buttons and keys you press, like "
+                               "Alt + Left Mouse. The editor can then show them on the video "
+                               "or leave them out.\nTyped text counts too, so don't type "
+                               "passwords while this is on.")
         self.rec = QPushButton("●  Record")
         self.rec.setObjectName("rec")
         self.rec.clicked.connect(session.toggle)
@@ -79,13 +88,19 @@ class _Bar(QWidget):
         self.mic_on = QLabel("Mic on")
         self.mic_on.setStyleSheet("color:#4ea3ff;")
         self.mic_on.hide()
-        for w in (self.size_label, self.time, self.mic, self.mic_on, self.rec, self.cancel):
+        self.inputs_on = QLabel("Mouse && keys on")
+        self.inputs_on.setStyleSheet("color:#4ea3ff;")
+        self.inputs_on.hide()
+        for w in (self.size_label, self.time, self.mic, self.mic_on, self.inputs, self.inputs_on,
+                  self.rec, self.cancel):
             lay.addWidget(w)
 
     def set_recording(self) -> None:
         self.size_label.hide()
         self.mic_on.setVisible(self.mic.isChecked())
         self.mic.hide()
+        self.inputs_on.setVisible(self.inputs.isChecked())
+        self.inputs.hide()
         self.time.show()
         self.rec.setText("■  Stop")
         self.cancel.setText("Discard")
@@ -122,9 +137,12 @@ class RecordSession(QObject):
         self.out: Path | None = None
         self.proc: QProcess | None = None
         self._stderr = b""
+        self.tracker: inputs.Tracker | None = None
+        self._launched = self._stopped = 0.0
+        self._first_frame: float | None = None
         self.mics = media.list_microphones(ffmpeg)
         self.frame = _Frame(self.global_rect)
-        self.bar = _Bar(self, bool(self.mics), settings.record_mic)
+        self.bar = _Bar(self, bool(self.mics), settings.record_mic, settings.record_inputs)
         self.clock = QElapsedTimer()
         self.ticker = QTimer(self, interval=250)
         self.ticker.timeout.connect(self._tick)
@@ -165,9 +183,15 @@ class RecordSession(QObject):
 
     def begin(self) -> None:
         self.settings.record_mic = self.bar.mic.isChecked()
+        self.settings.record_inputs = track = self.bar.inputs.isChecked()
         self.out = self.settings.new_capture_path(".mp4")
+        # "info" tells when the first frame was grabbed, which lines the inputs up with the video
         args = media.record_args(self.ffmpeg, self.x, self.y, self.w, self.h, self.out,
-                                 mic=self._mic())
+                                 mic=self._mic(), loglevel="level+info" if track else "error")
+        if track:
+            self.tracker = inputs.Tracker((self.x, self.y, self.w, self.h))
+            self.tracker.start()
+        self._launched = time.time()
         self.proc = QProcess(self)
         self.proc.readyReadStandardError.connect(self._read_err)
         self.proc.finished.connect(self._proc_finished)
@@ -189,6 +213,8 @@ class RecordSession(QObject):
             return
         self.state = STOPPING
         self.ticker.stop()
+        self._stopped = time.time()
+        self._finish_tracking()
         self.bar.rec.setEnabled(False)
         self.bar.rec.setText("Saving…")
         self.proc.write(b"q")
@@ -220,7 +246,31 @@ class RecordSession(QObject):
         self.bar.time.setText(f"{s // 60:02d}:{s % 60:02d}")
 
     def _read_err(self) -> None:
-        self._stderr = (self._stderr + bytes(self.proc.readAllStandardError()))[-4000:]
+        self._stderr += bytes(self.proc.readAllStandardError())
+        if self._first_frame is None:
+            self._first_frame = media.first_frame_time(self._stderr)
+        self._stderr = self._stderr[-4000:]
+
+    def _errors(self) -> str:
+        """What ffmpeg complained about, without the [info] lines asked for when tracking."""
+        lines = self._stderr.decode(errors="replace").splitlines()
+        return "\n".join(line for line in lines if "[info]" not in line).strip()
+
+    def _finish_tracking(self) -> None:
+        if self.tracker is not None:
+            self.tracker.finish()
+
+    def _save_inputs(self) -> None:
+        if self.tracker is None:
+            return
+        first = self._first_frame
+        if first is None or abs(first - self._launched) > 60:   # not a wall-clock time after all
+            first = self._launched
+        try:
+            inputs.save(self.out, (self.w, self.h),
+                        inputs.to_video_time(self.tracker.events, first, self._stopped))
+        except OSError:
+            pass                   # the video is what counts: it opens without the labels
 
     def _force_kill(self) -> None:
         if self.proc is not None and self.proc.state() != QProcess.NotRunning:
@@ -228,14 +278,14 @@ class RecordSession(QObject):
 
     def _proc_finished(self, code: int, _status) -> None:
         if self.state == RECORDING:      # ffmpeg quit on its own: it failed
-            self._fail(self._stderr.decode(errors="replace").strip() or f"ffmpeg exited ({code}).")
+            self._fail(self._errors() or f"ffmpeg exited ({code}).")
             return
         self._close()
         if self.out is not None and self.out.exists() and self.out.stat().st_size > 0:
+            self._save_inputs()
             self.finished.emit(self.out)
         else:
-            self.failed.emit(self._stderr.decode(errors="replace").strip()
-                             or "The recording could not be saved.")
+            self.failed.emit(self._errors() or "The recording could not be saved.")
 
     def _fail(self, message: str) -> None:
         self.state = "failed"
@@ -246,5 +296,6 @@ class RecordSession(QObject):
         self.failed.emit(message)
 
     def _close(self) -> None:
+        self._finish_tracking()
         self.frame.close()
         self.bar.close()

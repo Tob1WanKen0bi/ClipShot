@@ -188,9 +188,13 @@ class ClipShot(QObject):
             ed.open_latest()
         self._present(ed)
 
+    def _visible_editor(self):
+        """The parent for dialogs: with the editor always on top, one without a parent could
+        open behind it."""
+        return self.editor if self.editor is not None and self.editor.isVisible() else None
+
     def show_settings(self) -> None:
-        parent = self.editor if self.editor is not None and self.editor.isVisible() else None
-        dlg = SettingsDialog(self.settings, parent)
+        dlg = SettingsDialog(self.settings, self._visible_editor())
         if dlg.exec():
             theme.apply(self.settings.theme)
             self.register_hotkeys()
@@ -212,7 +216,7 @@ class ClipShot(QObject):
             return
         doc = document.load(path)
         if doc is None:
-            QMessageBox.warning(None, "ClipShot", f"Could not open {path}")
+            QMessageBox.warning(self._visible_editor(), "ClipShot", f"Could not open {path}")
             return
         self._open_editor(doc)
 
@@ -244,7 +248,7 @@ class ClipShot(QObject):
             return
         if mode == "scroll" and is_wayland():
             # every frame would go through Spectacle and co., far too slow to follow scrolling
-            QMessageBox.information(None, "ClipShot", "Scrolling capture needs an X11 "
+            QMessageBox.information(self._visible_editor(), "ClipShot", "Scrolling capture needs an X11 "
                                     "session; under Wayland only screenshots work. On KDE, "
                                     "choose \"Plasma (X11)\" on the login screen.")
             return
@@ -257,13 +261,13 @@ class ClipShot(QObject):
 
     def _can_record(self) -> bool:
         if is_wayland():
-            QMessageBox.information(None, "ClipShot", "Screen recording needs an X11 session; "
+            QMessageBox.information(self._visible_editor(), "ClipShot", "Screen recording needs an X11 session; "
                                     "it does not work under Wayland yet. On KDE, choose "
                                     "\"Plasma (X11)\" on the login screen.")
             return False
-        ed = self.editor if self.editor is not None and self.editor.isVisible() else None
         # no ffmpeg yet: offer to download it, then go on recording
-        return ffmpeg_setup.ensure_ffmpeg(self.settings, ed, "record videos") is not None
+        return ffmpeg_setup.ensure_ffmpeg(self.settings, self._visible_editor(),
+                                          "record videos") is not None
 
     def _begin(self, mode: str, delayed: bool = False) -> None:
         delay = self.settings.capture_delay if mode in ("image", "previous") else 0
@@ -337,7 +341,7 @@ class ClipShot(QObject):
 
     def _start_failed(self, what: str, err: Exception) -> None:
         self._on_cancel()
-        QMessageBox.warning(None, "ClipShot", f"{what} could not start:\n\n{err}")
+        QMessageBox.warning(self._visible_editor(), "ClipShot", f"{what} could not start:\n\n{err}")
 
     def _on_recorded(self, path: Path) -> None:
         self._recorder = None
@@ -348,14 +352,14 @@ class ClipShot(QObject):
         self._recorder = None
         self._update_tray_labels()
         self._restore_editor()
-        QMessageBox.warning(None, "ClipShot", f"Recording failed.\n\n{message[-1500:]}")
+        QMessageBox.warning(self._visible_editor(), "ClipShot", f"Recording failed.\n\n{message[-1500:]}")
 
     def _on_captured(self, img: QImage) -> None:
         self._session = None
         self._scroller = None
         path = self.settings.new_capture_path()
         if not img.save(str(path), "PNG"):
-            QMessageBox.warning(None, "ClipShot", f"Could not save capture to\n{path}")
+            QMessageBox.warning(self._visible_editor(), "ClipShot", f"Could not save capture to\n{path}")
             path = None
         if self.settings.copy_to_clipboard:
             QApplication.clipboard().setImage(img)
@@ -395,7 +399,7 @@ def _send_to_running(cmd: str) -> bool:
 def _keep_none_alive() -> None:
     """PySide6 6.12 loses a reference to None on every call that returns nothing. Python
     3.12+ never frees None; older ones abort after a few thousand calls ("Fatal Python error:
-    none_dealloc"). requirements.txt keeps 6.12 off them, this covers setups made before."""
+    none_dealloc")."""
     import PySide6
     if sys.version_info < (3, 12) and PySide6.__version_info__ >= (6, 12):
         import ctypes

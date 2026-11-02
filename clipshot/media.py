@@ -108,12 +108,12 @@ def list_microphones(ffmpeg: str | None) -> list[str]:
 
 
 def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
-                mic: str | None = None, fps: int = 30) -> list[str]:
+                mic: str | None = None, fps: int = 30, loglevel: str = "error") -> list[str]:
     """Screen area in physical desktop pixels -> ffmpeg command line.
 
     The recording is the high-quality master; exports re-encode it smaller.
     """
-    args = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
+    args = [ffmpeg, "-hide_banner", "-loglevel", loglevel, "-nostats", "-y"]
     if IS_WIN:
         args += ["-thread_queue_size", "512", "-f", "gdigrab", "-framerate", str(fps),
                  "-draw_mouse", "1", "-offset_x", str(x), "-offset_y", str(y),
@@ -136,27 +136,51 @@ def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
     return args + ["-movflags", "+faststart", str(out)]
 
 
+def first_frame_time(log: bytes) -> float | None:
+    """When the first frame was grabbed, from ffmpeg's log at "info": it prints the first
+    frame's timestamp as "start:", which screen grabbers take from the wall clock."""
+    found = re.search(rb"start: (\d+\.\d+),", log)
+    return float(found.group(1)) if found else None
+
+
 def _trim(start_ms: int, end_ms: int) -> list[str]:
     return ["-ss", f"{start_ms / 1000:.3f}", "-t", f"{max(1, end_ms - start_ms) / 1000:.3f}"]
 
 
+def _overlay_input(overlay: tuple[Path, int] | None) -> list[str]:
+    """overlay is what inputs.Log.write_overlay returns: the labels' list and bottom margin."""
+    return ["-f", "concat", "-i", str(overlay[0])] if overlay else []
+
+
+def _overlay_filter(overlay: tuple[Path, int]) -> str:
+    return f"[0:v][1:v]overlay=(W-w)/2:H-h-{overlay[1]}"
+
+
 def export_mp4_args(ffmpeg: str, src: Path, out: Path, start_ms: int, end_ms: int,
-                    width: int = 0) -> list[str]:
-    vf = ["-vf", f"scale={width}:-2:flags=lanczos"] if width else []
+                    width: int = 0, overlay: tuple[Path, int] | None = None) -> list[str]:
+    scale = f"scale={width}:-2:flags=lanczos" if width else ""
+    if overlay:
+        chain = ",".join(filter(None, [_overlay_filter(overlay), scale]))
+        vf = ["-filter_complex", chain + "[v]", "-map", "[v]", "-map", "0:a?"]
+    else:
+        vf = ["-vf", scale] if scale else []
     return ([ffmpeg, "-hide_banner", "-loglevel", "error", "-y"] + _trim(start_ms, end_ms)
-            + ["-i", str(src)] + vf
+            + ["-i", str(src)] + _overlay_input(overlay) + vf
             + ["-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p",
                "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
                "-progress", "pipe:1", "-nostats", str(out)])
 
 
 def export_gif_args(ffmpeg: str, src: Path, out: Path, start_ms: int, end_ms: int,
-                    fps: int = 15, width: int = 0) -> list[str]:
+                    fps: int = 15, width: int = 0,
+                    overlay: tuple[Path, int] | None = None) -> list[str]:
     scale = f",scale={width}:-1:flags=lanczos" if width else ""
     graph = (f"fps={fps}{scale},split[a][b];[a]palettegen=stats_mode=diff[p];"
              "[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle")
+    filters = (["-filter_complex", f"{_overlay_filter(overlay)},{graph}"] if overlay
+               else ["-vf", graph])
     return ([ffmpeg, "-hide_banner", "-loglevel", "error", "-y"] + _trim(start_ms, end_ms)
-            + ["-i", str(src), "-vf", graph, "-loop", "0",
+            + ["-i", str(src)] + _overlay_input(overlay) + filters + ["-loop", "0",
                "-progress", "pipe:1", "-nostats", str(out)])
 
 

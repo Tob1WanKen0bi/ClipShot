@@ -399,6 +399,7 @@ class EditorWindow(QMainWindow):
         self._build_statusbar()
         self._build_shortcuts()
         self.update_hotkey_tips()
+        self.setWindowFlag(Qt.WindowStaysOnTopHint, self.settings.always_on_top)
         last = self.settings.last_tool
         self.select_tool(last if last in TOOL_INFO and last != "crop" else "pen")
         QGuiApplication.styleHints().colorSchemeChanged.connect(lambda _s: self._schedule_theme())
@@ -410,6 +411,14 @@ class EditorWindow(QMainWindow):
         self._refresh_theme()
         self._initial_size()
         self.apply_tablet_input()
+
+    def set_always_on_top(self, on: bool) -> None:
+        self.settings.always_on_top = on
+        # straight to the native window: setWindowFlag would hide the editor and show it again
+        self.overrideWindowFlags(self.windowFlags() | Qt.WindowStaysOnTopHint if on
+                                 else self.windowFlags() & ~Qt.WindowStaysOnTopHint)
+        if self.windowHandle() is not None:
+            self.windowHandle().setFlags(self.windowFlags())
 
     def apply_tablet_input(self) -> None:
         """Open or close the Wintab reader to match Settings › Pen tablet."""
@@ -516,6 +525,10 @@ class EditorWindow(QMainWindow):
         self._action(tb, "folder", "Open folder", self.open_folder,
                      "Open the captures folder")
         self._action(tb, "settings", "Settings", self.settings_requested.emit, "Settings")
+        self.act_on_top = self._action(tb, "pin", "Always on top", self.set_always_on_top,
+                                       "Keep this window above other windows")
+        self.act_on_top.setCheckable(True)
+        self.act_on_top.setChecked(self.settings.always_on_top)
         self.theme_btn = QToolButton()
         self._set_icon(self.theme_btn, "theme")
         self.theme_btn.setAutoRaise(True)

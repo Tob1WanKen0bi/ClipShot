@@ -44,7 +44,7 @@ and Settings can point to a specific one.
 | `Print` | Freezes the screen. **Drag** to select a region, or **click** to capture the highlighted window. Use the **mouse wheel** to switch between the window and smaller UI elements inside it. A magnifier shows pixel coordinates and colours. Press `Esc` or right-click to cancel. |
 | `Ctrl+Shift+Print` | Captures exactly the same area as the last screenshot, without selecting again (the screenshot delay applies). Also in the menu of the arrow beside **Capture** and in the tray menu. Before the first screenshot, you pick the area as usual. |
 | `Ctrl+Print` | Scrolling capture: select the scrollable area (or click a window). ClipShot scrolls it automatically and stitches the frames into one tall PNG. Turn off **Auto-scroll** to scroll yourself. Click **Done** to finish. |
-| `Shift+Print` | Record a video: drag an area, click a window, or press `Enter` for the whole screen. Tick **Microphone** to record sound, then click **Record**. Press **Stop** (or the hotkey again) to finish, or **Discard** to throw it away. The frame and the bar are not recorded. |
+| `Shift+Print` | Record a video: drag an area, click a window, or press `Enter` for the whole screen. Tick **Microphone** to record sound and **Mouse & keys** to note which mouse buttons and keys you press, then click **Record**. Press **Stop** (or the hotkey again) to finish, or **Discard** to throw it away. The frame and the bar are not recorded. |
 
 The same three buttons sit at the top of the editor. The editor hides itself while you capture.
 
@@ -60,7 +60,8 @@ copied to the clipboard, and opened in the editor.
 There is one editor window, as in Snagit:
 
 - **Top bar:** capture, scrolling capture and record video; undo and redo; copy, save, save as
-  and drag out; the captures folder, settings, and the light/dark theme switch.
+  and drag out; the captures folder, settings, **Always on top** (keeps the editor above other
+  windows; off until you press it), and the light/dark theme switch.
 - **Left bar:** the drawing tools, like Photoshop. The chip at the bottom shows the current
   tool's colour and size; click it, or click the active tool again, to change them.
 - **Recent captures tray** along the bottom: every screenshot and recording in your save folder.
@@ -117,6 +118,13 @@ the timeline to trim, then **Export MP4…** or **Export GIF…**. For GIFs, pic
 width next to the buttons; GIFs get large quickly, so 800 px or less is a good start. The
 recording itself stays untouched, so you can export it again with different settings.
 `Ctrl+C` copies the video file, ready to paste into a chat, an email or Explorer.
+
+Tick **Mouse & keys** on the recording bar, and ClipShot notes which mouse buttons and keys you
+press, such as `Alt + Left Mouse`. **Show mouse & keys** beside the trim buttons then shows them
+on the video and includes them in exports; untick it to leave them out. The recording itself
+never changes. Typed text counts too, so don't type passwords while this is on. The list stays
+in ClipShot's data folder, not in the video, and goes when you delete the recording from the
+tray. Mouse buttons only count inside the recorded area.
 
 ### How captures stay editable
 
