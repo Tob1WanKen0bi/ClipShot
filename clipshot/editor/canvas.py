@@ -25,8 +25,8 @@ COLOR_TOOLS = {"pen", "highlighter", "arrow", "line", "rect", "ellipse", "text",
 BRUSH_TOOLS = {"pen", "highlighter"}       # these show a cursor circle the size of the brush
 SCRUB_DOUBLE_PX = 120              # scrubby zoom: dragging this far doubles or halves the zoom
 # held with Space for it. On a Mac Qt calls ⌘ "Control", and ⌘Space is Spotlight's unless Space
-# is pressed first, so ⌃ ("Meta" to Qt) works there too
-SCRUB_KEYS = Qt.ControlModifier | Qt.MetaModifier if IS_MAC else Qt.ControlModifier
+# is pressed first, so ⌥ and ⌃ ("Meta" to Qt) work there too
+SCRUB_KEYS = Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier if IS_MAC else Qt.ControlModifier
 CROP_EDGES = [("l", "t"), ("t",), ("r", "t"), ("r",), ("r", "b"), ("b",), ("l", "b"), ("l",)]
 
 
@@ -88,7 +88,7 @@ class CanvasView(QGraphicsView):
         self._erase_last: QPoint | None = None
         self._pan: QPoint | None = None
         self._space = False
-        self._scrub: tuple[QPoint, float, QPointF] | None = None     # pressed at, zoom, scene point
+        self._scrub: tuple[QPoint, float, QPointF, Qt.MouseButton] | None = None   # where, zoom, button
         self.crop_rect: QRectF | None = None
         self._crop_drag = None       # ("new", origin) | ("move", offset) | ("edge", index)
         self._eraser_cursor = _eraser_cursor()
@@ -152,7 +152,7 @@ class CanvasView(QGraphicsView):
 
     def _scrub_to(self, pos: QPoint) -> None:
         """Up zooms in, down zooms out, and what was under the pen when it came down stays there."""
-        start, zoom, anchor = self._scrub
+        start, zoom, anchor, _button = self._scrub
         self.set_zoom(zoom * 2 ** ((start.y() - pos.y()) / SCRUB_DOUBLE_PX))
         off = self.mapFromScene(anchor) - start
         self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() + off.x())
@@ -195,7 +195,8 @@ class CanvasView(QGraphicsView):
         self.viewport().update()
 
     def _update_cursor(self, view_pos: QPoint | None) -> None:
-        if self._scrub is not None or (self._space and QApplication.keyboardModifiers() & SCRUB_KEYS):
+        # (asked of the system: while a modifier's own key is handled, X11 reports the state before it)
+        if self._scrub is not None or (self._space and QApplication.queryKeyboardModifiers() & SCRUB_KEYS):
             self.viewport().setCursor(Qt.SizeVerCursor)
             return
         if self._space or self._pan is not None:
@@ -421,8 +422,10 @@ class CanvasView(QGraphicsView):
             return
         pos = e.position().toPoint()
         sp = self.mapToScene(pos)
-        if e.button() == Qt.LeftButton and self._space and e.modifiers() & SCRUB_KEYS:
-            self._scrub = (pos, self.zoom(), sp)
+        # (on a Mac, Qt turns ⌃+click into a right click)
+        if self._space and e.modifiers() & SCRUB_KEYS \
+                and (e.button() == Qt.LeftButton or (IS_MAC and e.button() == Qt.RightButton)):
+            self._scrub = (pos, self.zoom(), sp, e.button())
             self._update_cursor(pos)
             return
         if e.button() == Qt.MiddleButton or (e.button() == Qt.LeftButton and self._space):
@@ -571,7 +574,7 @@ class CanvasView(QGraphicsView):
         if self._pen_busy():
             return
         pos = e.position().toPoint()
-        if self._scrub is not None and e.button() == Qt.LeftButton:
+        if self._scrub is not None and e.button() == self._scrub[3]:
             self._scrub = None
             self._update_cursor(pos)
             return

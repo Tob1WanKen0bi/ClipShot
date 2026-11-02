@@ -23,7 +23,6 @@ OUT.mkdir(exist_ok=True)
 
 from PySide6.QtCore import QEventLoop, QPoint, QRect, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QKeySequence, QPainter, QPixmap  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget  # noqa: E402
 
 qapp = QApplication(sys.argv[:1])
@@ -105,16 +104,20 @@ mac.cg.CGEventCreateMouseEvent.argtypes = [mac.c_void_p, mac.c_uint32, mac._Poin
 mac.cg.CGEventCreateMouseEvent.restype = mac.c_void_p
 
 
+def key_event(key, down, flags=0):
+    event = mac.cg.CGEventCreateKeyboardEvent(None, key, down)
+    # a keyboard marks its arrow keys as number pad and Fn keys, which Qt sees as a modifier
+    mac.cg.CGEventSetFlags(event, flags | (0xA00000 if key in (0x7B, 0x7C, 0x7D, 0x7E) else 0))
+    mac.cg.CGEventPost(0, event)
+    mac.cf.CFRelease(event)
+
+
 def press(code, *mods):
     """A key press as a keyboard sends it: modifiers first, each released afterwards."""
     flags = 0
 
     def post(key, down):
-        event = mac.cg.CGEventCreateKeyboardEvent(None, key, down)
-        # a keyboard marks its arrow keys as number pad and Fn keys, which Qt sees as a modifier
-        mac.cg.CGEventSetFlags(event, flags | (0xA00000 if key in (0x7B, 0x7C, 0x7D, 0x7E) else 0))
-        mac.cg.CGEventPost(0, event)
-        mac.cf.CFRelease(event)
+        key_event(key, down, flags)
         time.sleep(0.03)
 
     for m in mods:
@@ -127,10 +130,12 @@ def press(code, *mods):
         post(m, False)
 
 
-def mouse(kind, x, y):
+def mouse(kind, x, y, flags=0):
     MOVED, DOWN, UP, DRAGGED = 5, 1, 2, 6
     code = {"move": MOVED, "down": DOWN, "up": UP, "drag": DRAGGED}[kind]
     event = mac.cg.CGEventCreateMouseEvent(None, code, mac._Point(x, y), 0)
+    if flags:
+        mac.cg.CGEventSetFlags(event, flags)
     mac.cg.CGEventPost(0, event)
     mac.cf.CFRelease(event)
     time.sleep(0.05)
@@ -562,26 +567,65 @@ def test_scrubby_zoom():
     ed.show()
     wait(600)
     view, vp = ed.view, ed.view.viewport()
-    for name, mods in (("⌘", Qt.ControlModifier), ("⌃", Qt.MetaModifier)):
+    ed.select_tool("select")
+    ed.raise_()
+    ed.activateWindow()
+    at = QPoint(300, 300)
+    hot = vp.mapToGlobal(at)
+    mouse("move", hot.x(), hot.y())
+    mouse("down", hot.x(), hot.y())           # a real click makes this the active app
+    mouse("up", hot.x(), hot.y())
+    wait(800)
+    view.setFocus()
+    ok(ed.isActiveWindow(), "the editor has the keyboard")
+    ed.select_tool("pen")
+    # real keys and a real button, as they reach an app: macOS and Qt change what they mean
+    for name, first, second in (("Space, then ⌘", 0x31, CMD_KEY), ("⌥ Space", OPTION_KEY, 0x31),
+                                ("Space, then ⌥", 0x31, OPTION_KEY), ("⌃ Space", CONTROL_KEY, 0x31)):
         view.set_zoom(1.0)
-        view.setFocus()
-        wait(200)                             # the scrollbars come up, which moves the picture
-        at = QPoint(300, 300)
+        wait(300)                             # the scrollbars come up, which moves the picture
         anchor = view.mapToScene(at)
-        QTest.keyPress(view, Qt.Key_Space, mods)
-        QTest.mousePress(vp, Qt.LeftButton, mods, at)
+        held = 0
+        for code in (first, second):
+            held |= FLAGS.get(code, 0)
+            key_event(code, True, held)
+            wait(80)
+        ok(view._space, f"{name}: Space is noticed")
+        ok(vp.cursor().shape() == Qt.SizeVerCursor, f"the cursor shows up and down ({vp.cursor().shape()})")
+        mouse("move", hot.x(), hot.y(), held)
+        mouse("down", hot.x(), hot.y(), held)
+        wait(80)
         for y in range(4, 121, 4):
-            QTest.mouseMove(vp, at - QPoint(0, y))
+            mouse("drag", hot.x(), hot.y() - y, held)
             wait(8)
-        ok(abs(view.zoom() - 2.0) < 0.02, f"{name} Space, dragged up: zooms in ({view.zoom():.2f})")
+        wait(200)
+        ok(abs(view.zoom() - 2.0) < 0.05, f"dragged up: zooms in ({view.zoom():.2f})")
         drift = view.mapFromScene(anchor) - at
         ok(drift.manhattanLength() <= 2, f"around the spot pressed ({drift.x()}, {drift.y()})")
-        QTest.mouseMove(vp, at + QPoint(0, 120))
-        wait(50)
-        ok(abs(view.zoom() - 0.5) < 0.02, f"dragged down: zooms out ({view.zoom():.2f})")
-        QTest.mouseRelease(vp, Qt.LeftButton, mods, at + QPoint(0, 120))
-        QTest.keyRelease(view, Qt.Key_Space, mods)
+        for y in range(116, -121, -4):
+            mouse("drag", hot.x(), hot.y() - y, held)
+            wait(8)
+        wait(200)
+        ok(abs(view.zoom() - 0.5) < 0.05, f"dragged down: zooms out ({view.zoom():.2f})")
+        mouse("up", hot.x(), hot.y() + 120, held)
+        for code in (second, first):
+            held &= ~FLAGS.get(code, 0)
+            key_event(code, False, held)
+            wait(80)
+        wait(200)
+        ok(view._scrub is None and not view._space, "letting go ends it")
+        mouse("move", hot.x(), hot.y())
     ok(not [i for i in view.scene().items() if getattr(i, "is_annotation", False)], "and nothing gets drawn")
+    view.set_zoom(1.0)
+    wait(300)
+    mouse("down", hot.x(), hot.y())
+    for y in range(4, 61, 8):
+        mouse("drag", hot.x(), hot.y() - y)
+    mouse("up", hot.x(), hot.y() - 60)
+    wait(300)
+    ok(view.zoom() == 1.0 and [i for i in view.scene().items() if getattr(i, "is_annotation", False)],
+       "afterwards, the pen draws again")
+    ed.undo.clear()
     ed.close()
     wait(300)
 

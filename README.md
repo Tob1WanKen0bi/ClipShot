@@ -174,7 +174,8 @@ with Python 3.10 or newer. A build only runs on the kind of processor it was mad
 They need no permission and can be changed in Settings. `⌘⇧3`, `4` and `5` stay macOS's own unless
 you turn them off under **System Settings › Keyboard › Keyboard Shortcuts › Screenshots**.
 
-`⌘Space` opens Spotlight, so to zoom by dragging, press `Space` first and then `⌘`, or use `⌃Space`.
+`⌘Space` opens Spotlight, so to zoom by dragging, hold `⌥Space` instead (`⌃Space`, or `Space` and
+then `⌘`, work too).
 
 Everywhere else in this README, read `Ctrl` as `⌘` Command and `Alt` as `⌥` Option; the `delete`
 key also deletes. The tray is the icon in the menu bar: clicking it opens its menu, and clicking
