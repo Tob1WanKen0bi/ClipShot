@@ -96,11 +96,19 @@ if [ -z "$PY" ]; then
     say "then run ./install-linux.sh again."
     exit 1
 fi
-say "Using $("$PY" --version) ($PY)"
+say "$("$PY" --version) is already installed ($PY), so ClipShot uses it."
 
 # --- libraries Qt's X11/Wayland platform plugins load. ClipShot's Qt 6 needs
 #     libxcb-cursor on X11, which a Plasma 5 desktop (Qt 5) may not have.
-have_lib() { /sbin/ldconfig -p 2>/dev/null | grep -q "$1"; }
+have_lib() { /sbin/ldconfig -p 2>/dev/null | grep "$1" >/dev/null; }
+
+# ffmpeg that can record: EPEL's ffmpeg-free lacks the H.264 encoder ClipShot uses
+ffmpeg_ok() {
+    command -v ffmpeg >/dev/null 2>&1 || return 1
+    local have
+    have="$(ffmpeg -hide_banner -encoders 2>/dev/null; ffmpeg -hide_banner -devices 2>/dev/null)"
+    [[ $have == *libx264* && $have == *x11grab* ]]
+}
 for pair in "libxcb-cursor.so.0 xcb-util-cursor" "libxkbcommon-x11.so.0 libxkbcommon-x11" \
             "libxcb-icccm.so.4 xcb-util-wm" "libxcb-image.so.0 xcb-util-image" \
             "libxcb-keysyms.so.1 xcb-util-keysyms" "libxcb-render-util.so.0 xcb-util-renderutil" \
@@ -138,7 +146,13 @@ if [ ! -x "$VENV/bin/python" ] ||
         { [ "$SHARED" = 1 ] && [ "$(readlink -f "$VENV/bin/python")" != "$(readlink -f "$PY")" ]; }; then
     say "Creating $VENV ..."
     rm -rf "$VENV"
-    if ! "$PY" -m venv "$VENV"; then
+    # Python packages this computer already has count; a shared copy can't rely on them, as
+    # other workstations may not have them
+    venv_options=(--system-site-packages)
+    if [ "$SHARED" = 1 ]; then
+        venv_options=()
+    fi
+    if ! "$PY" -m venv "${venv_options[@]}" "$VENV"; then
         rm -rf "$VENV"
         say "Python could not create a virtual environment (its venv module or pip is missing)."
         say "Someone with admin rights can add it with:"
@@ -159,9 +173,38 @@ for pair in "${missing[@]}"; do
         need+=("$2")
     fi
 done
-say "Installing ClipShot's packages (about 140 MB the first time) ..."
-"$VENV/bin/python" -m pip install --disable-pip-version-check -q --upgrade pip
-"$VENV/bin/python" -m pip install --disable-pip-version-check -r requirements.txt
+# --- Qt for Python and NumPy, tried rather than looked up: a distro's package has another name
+#     than pip's. (The versions are requirements.txt's. The system's own Qt can't stand in: what
+#     pip installs brings the Qt it was built for, and Plasma 5's is Qt 5.)
+QT_VERSION="$("$VENV/bin/python" -c '
+import PySide6, PySide6.QtWidgets, PySide6.QtSvg, PySide6.QtNetwork
+import PySide6.QtMultimedia, PySide6.QtMultimediaWidgets
+if PySide6.__version_info__ >= (6, 7): print(PySide6.__version__)' 2>/dev/null || true)"
+NUMPY_VERSION="$("$VENV/bin/python" -c '
+import numpy
+if tuple(int(n) for n in numpy.__version__.split(".")[:2]) >= (1, 26): print(numpy.__version__)' \
+    2>/dev/null || true)"
+packages=()
+if [ -n "$QT_VERSION" ]; then
+    say "Qt for Python $QT_VERSION is already there, so nothing is downloaded for it."
+else
+    while IFS= read -r line; do packages+=("$line"); done < <(grep -i '^pyside6' requirements.txt | tr -d '\r')
+fi
+if [ -n "$NUMPY_VERSION" ]; then
+    say "NumPy $NUMPY_VERSION is already there, so nothing is downloaded for it."
+else
+    while IFS= read -r line; do packages+=("$line"); done < <(grep -i '^numpy' requirements.txt | tr -d '\r')
+fi
+if [ ${#packages[@]} -gt 0 ]; then
+    if [ -z "$QT_VERSION" ]; then
+        say "Downloading Qt for Python (about 120 MB) into $VENV ..."
+    fi
+    if [ -z "$NUMPY_VERSION" ]; then
+        say "Downloading NumPy (about 20 MB) into $VENV ..."
+    fi
+    "$VENV/bin/python" -m pip install --disable-pip-version-check -q --upgrade pip
+    "$VENV/bin/python" -m pip install --disable-pip-version-check "${packages[@]}"
+fi
 
 # --- icon, and the menu entry with its actions
 QT_QPA_PLATFORM=offscreen "$VENV/bin/python" tools/make_icon.py >/dev/null
@@ -185,7 +228,7 @@ if [ "$SHARED" = 1 ]; then
     "$VENV/bin/python" -m compileall -q clipshot >/dev/null    # they can't write Python's cache
     case "$(uname -m)" in
         x86_64|aarch64)
-            if [ ! -x ffmpeg/ffmpeg ]; then
+            if [ ! -x ffmpeg/ffmpeg ] && ! ffmpeg_ok; then
                 say "Downloading ffmpeg once for everyone (about 150 MB) ..."
                 QT_QPA_PLATFORM=offscreen "$VENV/bin/python" tools/get_ffmpeg.py ffmpeg 2>/dev/null ||
                     say "That failed, so ClipShot offers each person their own download instead."
@@ -203,7 +246,23 @@ if [ ${#need[@]} -gt 0 ]; then
     say "    sudo dnf install ${need[*]}"
     say ""
 fi
-if ! command -v ffmpeg >/dev/null 2>&1 && [ ! -x ffmpeg/ffmpeg ]; then
+if [ -x ffmpeg/ffmpeg ]; then
+    say "This folder has its own ffmpeg for everyone."
+elif ffmpeg_ok; then
+    say "$(ffmpeg -version | sed -n '1s/^\(ffmpeg version [^ ]*\).*/\1/p') is already installed, so nothing is downloaded for it."
+    if [ "$SHARED" = 1 ]; then
+        say "A workstation without it is offered its own download when it first needs ffmpeg."
+    fi
+elif command -v ffmpeg >/dev/null 2>&1; then
+    admin=1
+    say "The ffmpeg installed here can't record: it lacks the H.264 encoder or X11 capture ClipShot"
+    say "uses. Someone with admin rights can replace it with RPM Fusion's:"
+    say "    sudo dnf config-manager --set-enabled crb"
+    say "    sudo dnf install epel-release"
+    say "    sudo dnf install https://mirrors.rpmfusion.org/free/el/rpmfusion-free-release-9.noarch.rpm"
+    say "    sudo dnf swap ffmpeg-free ffmpeg --allowerasing"
+    say ""
+else
     case "$(uname -m)" in
         x86_64|aarch64)
             say "Recording and exporting videos need ffmpeg. ClipShot offers to download it"

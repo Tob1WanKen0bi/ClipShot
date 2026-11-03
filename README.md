@@ -196,9 +196,12 @@ Copy or clone the folder, then run once:
 bash install-linux.sh
 ```
 
-It needs **no admin rights**. It uses the newest Python 3.9 or later it finds (Rocky 9's own
-`python3` 3.9 is fine), installs ClipShot's packages into `.venv-linux` (about 140 MB, so the
-computer needs internet once), and adds **ClipShot** to the application menu. It also lists any
+It needs **no admin rights**. It uses the newest Python 3.9 or later already installed (Rocky 9's
+own `python3` 3.9 is fine) and never downloads Python itself. Qt for Python and NumPy go into
+`.venv-linux`, unless Python can already use them in the versions ClipShot needs, however they were
+installed. The system's own Qt can't stand in for them: ClipShot needs Qt for Python 6.7 or later,
+which brings the Qt it was built for. Rocky 9 doesn't come with them, so there the computer needs
+internet once for about 140 MB. Then it adds **ClipShot** to the application menu. It also lists any
 system packages that are missing, with the `dnf` commands for someone with admin rights; it never
 runs `sudo` itself, and ClipShot works without them:
 
@@ -243,8 +246,10 @@ computer's screen and microphone.
    bash install-linux.sh --shared
    ```
 
-   It sets the folder up with that Python, downloads ffmpeg once into it, and makes the folder
-   read-only for everyone else.
+   It sets the folder up with that Python and its own copy of the Python packages, downloads
+   ffmpeg once into the folder unless that workstation already has one that can record, and makes
+   the folder read-only for everyone else. A workstation without ffmpeg is then offered its own
+   download when it first needs it.
 3. Everyone starts `/mnt/apps/ClipShot/run.sh` once, which adds ClipShot to their own menu.
 
 Each person's settings (`~/.config/ClipShot`), annotations (`~/.local/share/ClipShot`) and
