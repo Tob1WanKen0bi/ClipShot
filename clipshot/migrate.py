@@ -102,5 +102,14 @@ def _drop_old_autostart() -> bool:
     return True
 
 
+def refresh_autostart() -> None:
+    """An entry that still names where ClipShot was before it was moved or copied, or (on Linux)
+    from before it went through run.sh. Running from source on Windows leaves the entry alone."""
+    if sys.platform == "darwin" or (sys.platform == "win32" and not getattr(sys, "frozen", False)):
+        return
+    if Settings().start_with_os:
+        _enable_autostart()
+
+
 def _enable_autostart() -> None:
     Settings().start_with_os = True              # ClipShot's own entry, with today's path

@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Sets ClipShot up on Linux. Made for Rocky Linux 9 with KDE Plasma; works on most distros.
 # Needs no admin rights: everything goes into this folder and your home folder.
 #   - a Python virtualenv (.venv-linux) with ClipShot's packages
@@ -7,20 +7,82 @@
 #   - a check for the system packages it needs (it tells you the dnf commands for someone
 #     with admin rights; it never runs sudo itself)
 # Run it again any time, e.g. after moving the folder or updating ClipShot.
+#
+# --shared: this folder is one copy on a server for everyone, and each workstation runs it from
+# there. Run once by whoever may write to the folder; see "Sharing one copy" in the README.
 set -euo pipefail
+PATH="$PATH:/usr/bin:/bin"     # some workstations leave these out
 cd "$(dirname "$(readlink -f "$0")")"
 DIR="$PWD"
 VENV="$DIR/.venv-linux"
 LIBS="$VENV/lib-extra"     # private copies of missing system libraries; run.sh uses them
+export LD_LIBRARY_PATH="$LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+SHARED=0
+if [ -e .shared ] || [ "${1:-}" = --shared ]; then
+    SHARED=1
+fi
 
 say() { printf '%s\n' "$*"; }
 missing=()     # "library package" pairs the system lacks
 need=()        # dnf packages still missing after that
 admin=0        # 1 once a hint needs admin rights
 
+# --- the menu entry with its actions, in the home folder of whoever runs this
+add_menu() {
+    apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    mkdir -p "$apps"
+    q() { printf '"%s"' "$DIR/run.sh"; }     # quoted, so a folder with spaces works
+    cat > "$apps/clipshot.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=ClipShot
+GenericName=Screenshot and screen recording
+Comment=Capture, annotate and record your screen
+Exec=$(q) %f
+Icon=$DIR/assets/clipshot.png
+Terminal=false
+Categories=Graphics;Utility;
+StartupWMClass=ClipShot
+Actions=capture;previous;scroll;video;
+
+[Desktop Action capture]
+Name=Capture
+Exec=$(q) --capture
+
+[Desktop Action previous]
+Name=Capture previous area
+Exec=$(q) --previous
+
+[Desktop Action scroll]
+Name=Scrolling capture
+Exec=$(q) --scroll
+
+[Desktop Action video]
+Name=Record video (press again to stop)
+Exec=$(q) --video
+EOF
+    command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$apps" || true
+    command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 >/dev/null 2>&1 || true
+    command -v kbuildsycoca5 >/dev/null 2>&1 && kbuildsycoca5 >/dev/null 2>&1 || true
+}
+if [ "${1:-}" = --menu ]; then     # run.sh, for someone starting a shared copy for the first time
+    add_menu
+    exit 0
+fi
+if [ ! -w "$DIR" ]; then
+    say "ClipShot can't be set up here: you can't write to $DIR."
+    say "Whoever looks after this folder can run install-linux.sh."
+    exit 1
+fi
+
 # --- Python 3.9 or newer: Rocky 9's own python3 (3.9) works; a newer one is used if there
+#     (a shared copy uses the system's: it must be in the same place on every workstation)
 PY=""
-for c in python3.13 python3.12 python3.11 python3.10 python3; do
+candidates=(python3.13 python3.12 python3.11 python3.10 python3)
+if [ "$SHARED" = 1 ]; then
+    candidates=(/usr/bin/python3)
+fi
+for c in "${candidates[@]}"; do
     if command -v "$c" >/dev/null 2>&1 &&
             "$c" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
         PY="$(command -v "$c")"
@@ -45,7 +107,10 @@ for pair in "libxcb-cursor.so.0 xcb-util-cursor" "libxkbcommon-x11.so.0 libxkbco
             "libEGL.so.1 libglvnd-egl" "libfontconfig.so.1 fontconfig" \
             "libdbus-1.so.3 dbus-libs"; do
     set -- $pair
-    have_lib "$1" || missing+=("$pair")
+    # (X11's are the ones a workstation may lack even if this one has them)
+    if ! have_lib "$1" || { [ "$SHARED" = 1 ] && [[ "$1" == libx* ]]; }; then
+        missing+=("$pair")
+    fi
 done
 
 # Copies a library out of its package into $LIBS without installing anything, so no admin
@@ -69,7 +134,8 @@ private_lib() {    # $1 library, e.g. libxcb-cursor.so.0   $2 its package
 
 # --- the virtualenv (separate from a Windows .venv, if this folder came from Windows)
 if [ ! -x "$VENV/bin/python" ] ||
-        ! "$VENV/bin/python" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
+        ! "$VENV/bin/python" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null ||
+        { [ "$SHARED" = 1 ] && [ "$(readlink -f "$VENV/bin/python")" != "$(readlink -f "$PY")" ]; }; then
     say "Creating $VENV ..."
     rm -rf "$VENV"
     if ! "$PY" -m venv "$VENV"; then
@@ -99,52 +165,33 @@ say "Installing ClipShot's packages (about 140 MB the first time) ..."
 
 # --- icon, and the menu entry with its actions
 QT_QPA_PLATFORM=offscreen "$VENV/bin/python" tools/make_icon.py >/dev/null
-apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-mkdir -p "$apps"
-q() { printf '"%s"' "$DIR/run.sh"; }     # quoted, so a folder with spaces works
-cat > "$apps/clipshot.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=ClipShot
-GenericName=Screenshot and screen recording
-Comment=Capture, annotate and record your screen
-Exec=$(q) %f
-Icon=$DIR/assets/clipshot.png
-Terminal=false
-Categories=Graphics;Utility;
-StartupWMClass=ClipShot
-Actions=capture;previous;scroll;video;
-
-[Desktop Action capture]
-Name=Capture
-Exec=$(q) --capture
-
-[Desktop Action previous]
-Name=Capture previous area
-Exec=$(q) --previous
-
-[Desktop Action scroll]
-Name=Scrolling capture
-Exec=$(q) --scroll
-
-[Desktop Action video]
-Name=Record video (press again to stop)
-Exec=$(q) --video
-EOF
+add_menu
 chmod +x "$DIR/run.sh"
 renamed=0
 if [ -f "$apps/screensnap.desktop" ]; then     # the menu entry from before the rename
     rm -f "$apps/screensnap.desktop"
     renamed=1
 fi
-command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$apps" || true
-command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 >/dev/null 2>&1 || true
-command -v kbuildsycoca5 >/dev/null 2>&1 && kbuildsycoca5 >/dev/null 2>&1 || true
 say "Added ClipShot to the application menu ($apps/clipshot.desktop)."
 if [ "$renamed" = 1 ]; then
     say "ClipShot was called ScreenSnap before: its menu entry is gone, and ClipShot takes over"
     say "its settings and captures on the first start. Keyboard shortcuts you gave ScreenSnap"
     say "in KDE need setting again for ClipShot (see the end of this message)."
+fi
+
+# --- one copy for everyone: what each person would otherwise fetch or build themselves
+if [ "$SHARED" = 1 ]; then
+    touch .shared
+    "$VENV/bin/python" -m compileall -q clipshot >/dev/null    # they can't write Python's cache
+    case "$(uname -m)" in
+        x86_64|aarch64)
+            if [ ! -x ffmpeg/ffmpeg ]; then
+                say "Downloading ffmpeg once for everyone (about 150 MB) ..."
+                QT_QPA_PLATFORM=offscreen "$VENV/bin/python" tools/get_ffmpeg.py ffmpeg 2>/dev/null ||
+                    say "That failed, so ClipShot offers each person their own download instead."
+            fi ;;
+    esac
+    chmod -R a+rX,go-w .
 fi
 
 # --- what is still missing
@@ -156,7 +203,7 @@ if [ ${#need[@]} -gt 0 ]; then
     say "    sudo dnf install ${need[*]}"
     say ""
 fi
-if ! command -v ffmpeg >/dev/null 2>&1; then
+if ! command -v ffmpeg >/dev/null 2>&1 && [ ! -x ffmpeg/ffmpeg ]; then
     case "$(uname -m)" in
         x86_64|aarch64)
             say "Recording and exporting videos need ffmpeg. ClipShot offers to download it"
@@ -189,6 +236,14 @@ if [ "$admin" = 1 ]; then
     say "the parts named there are missing."
 fi
 say ""
+if [ "$SHARED" = 1 ]; then
+    say "This folder is now one copy for everyone. It has to be at this same path on every"
+    say "workstation, each with the same $("$PY" --version) at $PY. Everyone can start it with:"
+    say "    $DIR/run.sh"
+    say "which adds it to their menu. Their settings and captures stay in their home folders."
+    say "To update ClipShot for everyone, unpack the new version here and run this again."
+    say ""
+fi
 say "Start ClipShot from the application menu, or with: $DIR/run.sh"
 say "It starts minimised to the tray; start it again to open the editor."
 if [ "${KDE_SESSION_VERSION:-}" = 5 ]; then

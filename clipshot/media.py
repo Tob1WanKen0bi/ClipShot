@@ -33,11 +33,11 @@ def is_video(path: Path) -> bool:
 
 
 def find_ffmpeg(configured: str = "") -> str | None:
-    """The ffmpeg to use: the one set in Settings, an installed one, or the copy ClipShot
-    downloaded itself (see ffmpeg_setup)."""
+    """The ffmpeg to use: the one set in Settings, the one a shared copy of ClipShot keeps with
+    the program, an installed one, or the copy ClipShot downloaded itself (see ffmpeg_setup)."""
     if configured and Path(configured).is_file():
         return configured
-    return _installed_ffmpeg() or managed_ffmpeg()
+    return shared_ffmpeg() or _installed_ffmpeg() or managed_ffmpeg()
 
 
 def _installed_ffmpeg() -> str | None:
@@ -65,6 +65,11 @@ def _installed_ffmpeg() -> str | None:
         if hits:
             return hits[-1]
     return None
+
+
+def shared_ffmpeg() -> str | None:
+    exe = Path(__file__).resolve().parent.parent / "ffmpeg" / "ffmpeg"
+    return str(exe) if exe.is_file() else None
 
 
 def managed_dir() -> Path:

@@ -358,6 +358,9 @@ def _linux_autostart_file() -> Path:
 def _launch_command() -> str:
     if getattr(sys, "frozen", False):
         return f'"{sys.executable}"'
+    run_sh = Path(__file__).resolve().parent.parent / "run.sh"
+    if sys.platform not in ("win32", "darwin") and run_sh.exists():
+        return f'"{run_sh}"'         # it also finds the libraries install-linux.sh copied privately
     exe = Path(sys.executable)
     if sys.platform == "win32" and exe.with_name("pythonw.exe").exists():
         exe = exe.with_name("pythonw.exe")

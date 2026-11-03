@@ -153,7 +153,7 @@ def _use_system_proxy() -> None:
 
 
 class DownloadDialog(QDialog):
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent=None, folder=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Installing ffmpeg")
         self.setWindowModality(Qt.ApplicationModal)
@@ -165,7 +165,7 @@ class DownloadDialog(QDialog):
         self._file = None
         self._expected = ""
         self._mac_url = ""
-        self.dir = media.managed_dir()
+        self.dir = folder or media.managed_dir()
         self.part = self.dir / "download.part"
         self.exe_name = "ffmpeg.exe" if media.IS_WIN else "ffmpeg"
         self.new = self.dir / ("ffmpeg-new.exe" if media.IS_WIN else "ffmpeg-new")

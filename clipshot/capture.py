@@ -68,18 +68,22 @@ class ScreenShot:
 
 def _external_grab() -> QImage | None:
     """Wayland fallback: Qt cannot read the screen there, so shell out to a tool."""
-    out = os.path.join(tempfile.gettempdir(), "clipshot_grab.png")
-    for cmd in (["grim", out], ["gnome-screenshot", "-f", out],
-                ["spectacle", "-b", "-n", "-f", "-o", out]):
-        if shutil.which(cmd[0]):
-            try:
-                subprocess.run(cmd, check=True, timeout=10)
-                img = QImage(out)
-                if not img.isNull():
-                    return img
-            except (subprocess.SubprocessError, OSError):
-                pass
-    return None
+    fd, out = tempfile.mkstemp(suffix=".png")    # only this person can read it
+    os.close(fd)
+    try:
+        for cmd in (["grim", out], ["gnome-screenshot", "-f", out],
+                    ["spectacle", "-b", "-n", "-f", "-o", out]):
+            if shutil.which(cmd[0]):
+                try:
+                    subprocess.run(cmd, check=True, timeout=10)
+                    img = QImage(out)
+                    if not img.isNull():
+                        return img
+                except (subprocess.SubprocessError, OSError):
+                    pass
+        return None
+    finally:
+        os.unlink(out)
 
 
 def _mac_grab(screen: QScreen) -> QImage | None:

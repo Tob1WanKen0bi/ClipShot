@@ -229,6 +229,28 @@ Run it again after moving the folder or updating ClipShot.
 - **Pen tablets:** pressure works through Qt's normal tablet support; the Wintab setting is
   Windows-only.
 
+### Sharing one copy from a server
+
+The program can live in one folder on a server while each workstation runs it from there. It has
+to run on the workstation, not on the server (for example over `ssh -X`), because it records that
+computer's screen and microphone.
+
+1. Put the folder on a network share, at the same path on every workstation, for example
+   `/mnt/apps/ClipShot`. All workstations need the same `/usr/bin/python3`.
+2. On one workstation, someone who can write to the folder runs:
+
+   ```sh
+   bash install-linux.sh --shared
+   ```
+
+   It sets the folder up with that Python, downloads ffmpeg once into it, and makes the folder
+   read-only for everyone else.
+3. Everyone starts `/mnt/apps/ClipShot/run.sh` once, which adds ClipShot to their own menu.
+
+Each person's settings (`~/.config/ClipShot`), annotations (`~/.local/share/ClipShot`) and
+captures (`~/Pictures/ClipShot`) stay in their home folder. To update everyone, unpack the new
+version over the folder and run `install-linux.sh` again. Quit ClipShot on the workstations first.
+
 ## License
 
 Copyright © 2026 Tob1WanKen0bi
