@@ -417,8 +417,11 @@ class EditorWindow(QMainWindow):
     def set_always_on_top(self, on: bool) -> None:
         self.settings.always_on_top = on
         # straight to the native window: setWindowFlag would hide the editor and show it again
-        self.overrideWindowFlags(self.windowFlags() | Qt.WindowStaysOnTopHint if on
-                                 else self.windowFlags() & ~Qt.WindowStaysOnTopHint)
+        flags = self.windowFlags() | Qt.WindowStaysOnTopHint
+        if not on:
+            # not "& ~": PySide's ~ on window flags also drops the close button's, which greys it
+            flags ^= Qt.WindowStaysOnTopHint
+        self.overrideWindowFlags(flags)
         if self.windowHandle() is not None:
             self.windowHandle().setFlags(self.windowFlags())
 
