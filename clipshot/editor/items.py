@@ -131,28 +131,16 @@ def _stamp(path: QPainterPath, samples: list[tuple[QPointF, float]]) -> None:
         prev = (p, r)
 
 
-MERGE_STEP = 6                              # segments merged at once: merging slows down
-                                            # much faster than the ink grows
-_MERGE_UP = QTransform.fromScale(8, 8)      # merged that finely, it stays smooth at 32x zoom
-_MERGE_DOWN = QTransform.fromScale(1 / 8, 1 / 8)
-
-
-def _merged(ink: QPainterPath) -> QPainterPath:
-    """The same ink as a few outlines, without the overlaps."""
-    return _MERGE_DOWN.map(_MERGE_UP.map(ink).simplified())
-
-
 class StrokeItem(QGraphicsPathItem, Annotation):
     """Freehand ink. Points are smoothed with quadratic curves through midpoints.
 
     Pen strokes drawn with a stylus also record pressure and are filled as a
     variable-width outline, like Windows Ink. Mouse strokes keep a constant width.
 
-    Ink is many small overlapping shapes, slow to fill, and slower the further the view is
-    zoomed in. So a finished stroke merges them into a few outlines, and also keeps a picture
-    of itself for the canvas, lined up with the screen's pixels, which it only redraws when it
-    or the zoom changes. The stroke being drawn ("live") and exports fill the shapes directly,
-    so saved images come out exactly as before.
+    Ink is many small shapes and slow to fill, and the canvas repaints every stroke for each
+    new point of the one being drawn. So a finished stroke keeps a picture of itself for the
+    canvas, lined up with the screen's pixels, and only redraws it when it or the zoom
+    changes. The stroke being drawn ("live") and exports always fill the ink itself.
     """
     CACHE_MAX_PIXELS = 2048 * 2048     # bigger (far zoomed in): draw directly, save memory
 
@@ -171,9 +159,6 @@ class StrokeItem(QGraphicsPathItem, Annotation):
         self._version = 0              # bumped on every change to how the stroke looks
         self._cache: QImage | None = None
         self._cache_key = None
-        self._cache_at = (0, 0, 0.0, 0.0)   # where the picture went, and the view's offset then
-        self._merged: tuple[QPainterPath, QPainterPath | None] | None = None
-        self._merged_version = -1
         self._alpha = 1.0              # input smoothing: 1 = off, smaller = steadier
         self._smoothed: QPointF | None = None
         self._raw_last: QPointF | None = None
@@ -284,11 +269,16 @@ class StrokeItem(QGraphicsPathItem, Annotation):
         self.setPath(path)
 
     def _rebuild_pressure(self, incremental: bool) -> None:
-        n = len(self.points)
+        pts, n, w = self.points, len(self.points), self._width
         # the outline is the same ink, wider, filled underneath: much cheaper than
         # stroking the many discs and quads the ink is made of
         grow = 2 * self.outline_width()
-        stamp = self._stamp_segment
+
+        def stamp(ink: QPainterPath, wide: QPainterPath, a, c, b, wa, wb) -> None:
+            _stamp(ink, self._sample_quad(a, c, b, wa, wb))
+            if grow:     # wider ink needs fewer samples
+                _stamp(wide, self._sample_quad(a, c, b, wa + grow, wb + grow))
+
         if not incremental:
             self._ink, self._ink_wide = QPainterPath(), QPainterPath()
             self._ink.setFillRule(Qt.WindingFill)
@@ -297,56 +287,23 @@ class StrokeItem(QGraphicsPathItem, Annotation):
         # same curve as mouse strokes: quads through midpoints. Segment i is final
         # once point i + 1 exists, so only the open tail is recomputed per point.
         while self._done < n - 2:
-            stamp(self._ink, self._ink_wide, self._segment(self._done + 1), grow)
+            i = self._done + 1
+            a, wa = (pts[0], w(0)) if i == 1 else ((pts[i - 1] + pts[i]) / 2,
+                                                   (w(i - 1) + w(i)) / 2)
+            b, wb = (pts[i] + pts[i + 1]) / 2, (w(i) + w(i + 1)) / 2
+            stamp(self._ink, self._ink_wide, a, pts[i], b, wa, wb)
             self._done += 1
         path, wide = QPainterPath(self._ink), QPainterPath(self._ink_wide)
         path.setFillRule(Qt.WindingFill)
         wide.setFillRule(Qt.WindingFill)
-        if n:
-            stamp(path, wide, self._tail(), grow)
+        if n == 1:
+            stamp(path, wide, pts[0], pts[0], pts[0], w(0), w(0))
+        elif n >= 2:
+            a, wa = (pts[0], w(0)) if n == 2 else ((pts[-2] + pts[-1]) / 2,
+                                                   (w(n - 2) + w(n - 1)) / 2)
+            stamp(path, wide, a, (a + pts[-1]) / 2, pts[-1], wa, w(n - 1))
         self._outline_path = wide if grow else None
         self.setPath(path)
-
-    def _segment(self, i: int):
-        """Segment i (from 1) of a pressure stroke, final once point i + 1 exists."""
-        pts, w = self.points, self._width
-        a, wa = (pts[0], w(0)) if i == 1 else ((pts[i - 1] + pts[i]) / 2, (w(i - 1) + w(i)) / 2)
-        return a, pts[i], (pts[i] + pts[i + 1]) / 2, wa, (w(i) + w(i + 1)) / 2
-
-    def _tail(self):
-        """The open end, from the last midpoint to the last point."""
-        pts, n, w = self.points, len(self.points), self._width
-        if n == 1:
-            return pts[0], pts[0], pts[0], w(0), w(0)
-        a, wa = (pts[0], w(0)) if n == 2 else ((pts[-2] + pts[-1]) / 2, (w(n - 2) + w(n - 1)) / 2)
-        return a, (a + pts[-1]) / 2, pts[-1], wa, w(n - 1)
-
-    def _stamp_segment(self, ink: QPainterPath, wide: QPainterPath, segment, grow: float) -> None:
-        a, c, b, wa, wb = segment
-        _stamp(ink, self._sample_quad(a, c, b, wa, wb))
-        if grow:     # wider ink needs fewer samples
-            _stamp(wide, self._sample_quad(a, c, b, wa + grow, wb + grow))
-
-    def _merged_ink(self) -> tuple[QPainterPath, QPainterPath | None]:
-        """A finished pressure stroke's ink and outline, merged (see _merged); made when first
-        needed after a change, a few segments at a time."""
-        if self._merged_version != self._version:
-            n, grow = len(self.points), 2 * self.outline_width()
-            segments = [self._segment(i) for i in range(1, n - 1)] + ([self._tail()] if n else [])
-            ink, wide = QPainterPath(), QPainterPath()
-            for start in range(0, len(segments), MERGE_STEP):
-                part, part_wide = QPainterPath(), QPainterPath()
-                part.setFillRule(Qt.WindingFill)
-                part_wide.setFillRule(Qt.WindingFill)
-                for segment in segments[start:start + MERGE_STEP]:
-                    self._stamp_segment(part, part_wide, segment, grow)
-                ink.addPath(_merged(part))
-                if grow:
-                    wide.addPath(_merged(part_wide))
-            ink.setFillRule(Qt.WindingFill)      # the outlines overlap where the pieces meet
-            wide.setFillRule(Qt.WindingFill)
-            self._merged, self._merged_version = (ink, wide if grow else None), self._version
-        return self._merged
 
     @staticmethod
     def _sample_quad(a: QPointF, c: QPointF, b: QPointF, wa: float, wb: float):
@@ -370,45 +327,42 @@ class StrokeItem(QGraphicsPathItem, Annotation):
     def paint(self, painter: QPainter, option, widget=None) -> None:
         dt = painter.deviceTransform()      # item -> screen pixels, display scaling included
         if widget is None or self.live or dt.isRotating():
-            self._paint_ink(painter, merged=False)     # export, or the stroke being drawn
+            self._paint_ink(painter)        # export, or the stroke being drawn
             return
         dev = dt.mapRect(self.boundingRect())
         if dev.isEmpty() or dev.width() * dev.height() > self.CACHE_MAX_PIXELS:
             self._paint_ink(painter)
             return
-        # scrolling only moves the picture; at 150 % display scaling it moves by half pixels
-        key = (self._version, self.isSelected(), round(dt.m11(), 6), round(dt.m22(), 6))
+        ox, oy = math.floor(dev.left()), math.floor(dev.top())
+        to_cache = dt * QTransform.fromTranslate(-ox, -oy)
+        key = (self._version, self.isSelected(), round(to_cache.m11(), 6),
+               round(to_cache.m22(), 6), round(to_cache.dx(), 3), round(to_cache.dy(), 3))
         if self._cache is None or key != self._cache_key:
-            ox, oy = math.floor(dev.left()), math.floor(dev.top())
             img = QImage(math.ceil(dev.right()) - ox + 1, math.ceil(dev.bottom()) - oy + 1,
                          QImage.Format_ARGB32_Premultiplied)
             img.fill(Qt.transparent)
             p = QPainter(img)
-            p.setTransform(dt * QTransform.fromTranslate(-ox, -oy))
+            p.setTransform(to_cache)
             self._paint_ink(p)
             p.end()
-            self._cache, self._cache_key, self._cache_at = img, key, (ox, oy, dt.dx(), dt.dy())
-        ox, oy, dx, dy = self._cache_at
-        # put the picture 1:1 onto screen pixels, the nearest to where it was drawn for
+            self._cache, self._cache_key = img, key
+        # put the picture 1:1 onto the screen pixels it was drawn for
         scaling = painter.worldTransform().inverted()[0] * dt
         painter.save()
         painter.setWorldTransform(scaling.inverted()[0])
-        painter.drawImage(QPointF(ox + round(dt.dx() - dx), oy + round(dt.dy() - dy)), self._cache)
+        painter.drawImage(QPointF(ox, oy), self._cache)
         painter.restore()
 
-    def _paint_ink(self, painter: QPainter, merged: bool = True) -> None:
+    def _paint_ink(self, painter: QPainter) -> None:
         painter.setRenderHint(QPainter.Antialiasing)
         filled = self.pressures is not None
-        ink, wide = self.path(), self._outline_path
-        if filled and merged:
-            ink, wide = self._merged_ink()
         if self.outline is not None:
             # the same stroke, wider, in the outline colour underneath
             if filled:
-                if wide is not None:
+                if self._outline_path is not None:
                     painter.setPen(Qt.NoPen)
                     painter.setBrush(self.outline)
-                    painter.drawPath(wide)
+                    painter.drawPath(self._outline_path)
             else:
                 painter.setPen(QPen(self.outline, self.size + 2 * self.outline_width(),
                                     Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
@@ -416,7 +370,7 @@ class StrokeItem(QGraphicsPathItem, Annotation):
                 painter.drawPath(self.path())
         painter.setPen(self.pen())
         painter.setBrush(self.brush() if filled else Qt.NoBrush)
-        painter.drawPath(ink)
+        painter.drawPath(self.path())
         if self.isSelected():
             painter.setPen(QPen(QColor(0, 120, 212), 0, Qt.DashLine))
             painter.setBrush(Qt.NoBrush)
