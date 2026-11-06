@@ -69,7 +69,8 @@ There is one editor window:
 - **Left bar:** the drawing tools, like Photoshop. The chip at the bottom shows the current
   tool's colour and size; click it, or click the active tool again, to change them.
 - **Recent captures tray** along the bottom: every screenshot, recording and GIF in your save
-  folder.
+  folder, newest first by when it was made, so editing one doesn't move it. Drag captures
+  within the tray to put them in your own order; right-click and **Sort by date again** undoes it.
   Click one to switch to it; your edits to the current capture are saved first. Right-click to
   copy, rename or delete it, or to insert it into the open capture. After a click in the tray,
   `Del` moves the selected captures to the recycle bin and `Ctrl+←` / `Ctrl+→` open the newer or
