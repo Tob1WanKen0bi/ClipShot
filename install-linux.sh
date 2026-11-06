@@ -217,9 +217,9 @@ if [ -f "$apps/screensnap.desktop" ]; then     # the menu entry from before the 
 fi
 say "Added ClipShot to the application menu ($apps/clipshot.desktop)."
 if [ "$renamed" = 1 ]; then
-    say "ClipShot was called ScreenSnap before: its menu entry is gone, and ClipShot takes over"
-    say "its settings and captures on the first start. Keyboard shortcuts you gave ScreenSnap"
-    say "in KDE need setting again for ClipShot (see the end of this message)."
+    say "The menu entry of an earlier version is gone; ClipShot takes over its settings and"
+    say "captures on the first start. Keyboard shortcuts you gave that version in KDE need"
+    say "setting again for ClipShot (see the end of this message)."
 fi
 
 # --- one copy for everyone: what each person would otherwise fetch or build themselves

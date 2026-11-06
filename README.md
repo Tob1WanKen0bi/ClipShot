@@ -7,11 +7,6 @@ Python and Qt (PySide6). It runs on Windows 11 (first priority), on macOS 14.4 o
 [Linux](#linux-rocky-linux-9-with-kde-plasma)). ClipShot is free software under the GPL; see
 [License](#license).
 
-ClipShot used to be called ScreenSnap. On its first start it takes over ScreenSnap's settings,
-editable annotations and downloaded ffmpeg, renames `Pictures\ScreenSnap` to `Pictures\ClipShot`
-(a folder you chose yourself stays as it is), and replaces its "start when I sign in" entry. On
-Linux, give the keyboard shortcuts to ClipShot again (see below).
-
 ## Run
 
 ```bat
