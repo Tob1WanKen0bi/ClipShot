@@ -21,8 +21,10 @@ fi
 [ -x .venv-mac/bin/python ] || "$PY" -m venv .venv-mac
 .venv-mac/bin/python -m pip install -q --disable-pip-version-check -r requirements.txt pyinstaller
 .venv-mac/bin/python tools/make_icon.py
+# the licences go inside the app too (Contents/Resources/licenses), where the About box shows them
+.venv-mac/bin/python tools/copy_licenses.py --bundle build/licenses >/dev/null
 .venv-mac/bin/pyinstaller --noconfirm --windowed --name ClipShot \
-    --icon assets/clipshot.icns \
+    --icon assets/clipshot.icns --add-data build/licenses:licenses \
     --osx-bundle-identifier io.github.tob1wanken0bi.clipshot \
     --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.Qt3DCore \
     --exclude-module PySide6.QtQuick --exclude-module PySide6.QtQml \

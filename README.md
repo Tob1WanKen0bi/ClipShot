@@ -255,6 +255,35 @@ Each person's settings (`~/.config/ClipShot`), annotations (`~/.local/share/Clip
 captures (`~/Pictures/ClipShot`) stay in their home folder. To update everyone, unpack the new
 version over the folder and run `install-linux.sh` again. Quit ClipShot on the workstations first.
 
+## Network and privacy
+
+ClipShot has no account, no telemetry and no ads, and it never sends your captures, recordings
+or settings anywhere. It only goes online for these:
+
+- **ffmpeg**, only after you agree to the download (see [Run](#run)): from gyan.dev on Windows,
+  from GitHub on Linux, from ffmpeg.martin-riedl.de on macOS.
+- **Updates**, if this copy checks for them (**Check for updates when ClipShot starts** in
+  Settings): a few seconds after it starts, ClipShot asks GitHub (`api.github.com`) for the
+  newest release. Nothing is sent but the request itself, so GitHub sees your IP address, as with
+  any website. An update is only downloaded when you click **Install**.
+
+Those sites see your IP address and handle it under their own privacy policies. Everything else
+stays on your computer:
+
+- **Editable layers** (`edits`, see [How captures stay editable](#how-captures-stay-editable))
+  keep the original capture, including what you pixelated or covered, so you can change it later.
+  The PNG you share never contains it. Deleting a capture from the tray deletes its layers too;
+  deleting it in Explorer or the Finder leaves them in that folder.
+- **Mouse and key notes** of recordings (`.keys.json`, see [Videos](#videos)).
+- **The Mac log**, `~/Library/Logs/ClipShot/ClipShot.log`, which an app started from the Finder
+  writes for troubleshooting: errors, Qt's and ffmpeg's messages, and where ClipShot was if it
+  stopped responding. It can contain file names and folder paths, never what you typed. It
+  starts over once it reaches 1 MB. Have a look before you send it to anyone.
+
+Screen recordings and the microphone only run while the recording bar shows, and only after you
+start them. If you record other people, for example in a call, ask them first: in many countries
+recording someone's voice without consent is against the law.
+
 ## License
 
 Copyright © 2026 Tob1WanKen0bi
@@ -263,12 +292,16 @@ ClipShot is free software: you can redistribute it and/or modify it under the te
 General Public License as published by the Free Software Foundation, either version 3 of the
 License, or (at your option) any later version. It is distributed in the hope that it will be
 useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
-FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text. The source code of
+every release is at https://github.com/Tob1WanKen0bi/ClipShot.
 
-The `.exe` that `build.bat` makes also contains Qt and Qt for Python (LGPL-3.0), the FFmpeg
-libraries inside Qt Multimedia (LGPL-2.1 or later), Python and NumPy.
-[licenses/THIRD-PARTY-NOTICES.md](licenses/THIRD-PARTY-NOTICES.md) lists them with their licences
-and sources; `build.bat` puts all the licence texts next to the `.exe`, so share them with it.
+The Windows program from `build.bat` and the Mac app from `build-mac.sh` also contain Qt and Qt
+for Python (LGPL-3.0), the FFmpeg libraries inside Qt Multimedia (LGPL-2.1 or later), OpenSSL,
+Python and NumPy. [licenses/THIRD-PARTY-NOTICES.md](licenses/THIRD-PARTY-NOTICES.md) lists them
+with their licences and sources, and says how to use ClipShot with a different Qt. The licence
+texts are inside the program (**About ClipShot › Licences…**), and the build scripts also put
+them next to the `.exe` or into the disk image, so share them with it.
 
-Windows is a trademark of Microsoft Corporation; Mac and macOS are trademarks of Apple Inc.
-ClipShot is not affiliated with either company.
+Windows is a trademark of Microsoft Corporation; Mac and macOS are trademarks of Apple Inc.; Qt
+is a trademark of The Qt Company Ltd. Other product names in this README belong to their owners.
+ClipShot is not affiliated with or endorsed by any of them.

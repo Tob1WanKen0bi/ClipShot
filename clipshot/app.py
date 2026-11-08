@@ -13,7 +13,7 @@ from PySide6.QtGui import QAction, QImage
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QMenuBar, QMessageBox, QSystemTrayIcon
 
-from . import (document, ffmpeg_setup, icons, media, migrate, platform_mac, platform_win, theme,
+from . import (about, document, ffmpeg_setup, icons, media, migrate, platform_mac, platform_win, theme,
                updates)
 from .capture import CaptureSession, Countdown, capture_area, is_wayland
 from .editor import EditorWindow
@@ -77,6 +77,7 @@ class ClipShot(QObject):
         menu.addSeparator()
         menu.addAction("Open editor", self.show_editor)
         menu.addAction(icons.icon("settings"), "Settings…", self.show_settings)
+        menu.addAction("About ClipShot", self.show_about)
         menu.addSeparator()
         menu.addAction("Quit ClipShot", self.quit)
         menu.aboutToShow.connect(self._update_tray_labels)
@@ -100,6 +101,8 @@ class ClipShot(QObject):
         settings = file.addAction("Settings…", self.show_settings)
         settings.setMenuRole(QAction.PreferencesRole)
         settings.setShortcut("Ctrl+,")
+        about = file.addAction("About ClipShot", self.show_about)
+        about.setMenuRole(QAction.AboutRole)
         quit_app = file.addAction("Quit ClipShot", self.quit)
         quit_app.setMenuRole(QAction.QuitRole)
 
@@ -269,6 +272,9 @@ class ClipShot(QObject):
                 self.qapp.aboutToQuit.disconnect(start_new)
                 self.tray.showMessage("ClipShot", f"ClipShot {dlg.version} is installed. It's "
                                       "used from the next start.", QSystemTrayIcon.Information, 5000)
+
+    def show_about(self) -> None:
+        about.AboutDialog(self._visible_editor()).exec()
 
     def show_settings(self) -> None:
         dlg = SettingsDialog(self.settings, self._visible_editor())

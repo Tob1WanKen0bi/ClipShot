@@ -58,7 +58,7 @@
     <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.5M9.5 10h.5M13 10h.5M16.5 10h.5M7.5 14h9"/></symbol>
     <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15h4.5"/></symbol>
     <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M5.5 5h13a1 1 0 0 1 1 1v9.5h-15V6a1 1 0 0 1 1-1zM2.5 19h19"/></symbol>
-    <symbol id="i-windows" viewBox="0 0 24 24"><path d="M3.5 5.6l7-1v7h-7zM13 4.2l7.5-1.1v8.4H13zM3.5 13h7v7l-7-1zM13 13h7.5v8.4L13 20.3z"/></symbol>
+    <symbol id="i-desktop" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12.5" rx="1.5"/><path d="M12 16.5v4M8.5 20.5h7"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
   </defs>
 </svg>
@@ -384,7 +384,7 @@
     <div class="platforms">
       <article class="platform" id="windows">
         <div class="platform-head">
-          <span class="os-mark"><svg class="icon"><use href="#i-windows"/></svg></span>
+          <span class="os-mark"><svg class="icon"><use href="#i-desktop"/></svg></span>
           <div><h3>Windows 11</h3><p>Run it straight from the folder, or build a program file.</p></div>
         </div>
         <ol class="steps">
@@ -952,9 +952,10 @@
         <summary>Why does ClipShot want to download ffmpeg?</summary>
         <div class="card-body">
           <p>ffmpeg is the free tool that records and converts videos. Screenshots don't need it. The
-            first time you record or export a video, ClipShot offers to download it from the official
-            builds linked on ffmpeg.org, checks that the download is intact, and keeps it in its own
-            folder. Settings shows whether it's ready and has a <strong>Download ffmpeg…</strong>
+            first time you record or export a video, ClipShot offers to download it: from gyan.dev on
+            Windows and BtbN's builds on GitHub on Linux (both linked on ffmpeg.org), and from
+            ffmpeg.martin-riedl.de on macOS. It checks that the download is intact and keeps it in its
+            own folder. Settings shows whether it's ready and has a <strong>Download ffmpeg…</strong>
             button.</p>
         </div>
       </details>
@@ -1020,9 +1021,11 @@
       <a class="brand" href="#top"><img src="assets/logo.png" alt="" width="34" height="34">ClipShot</a>
       <p>Screenshots and screen recordings for Windows 11, macOS and Linux, with an editor for arrows, text,
         steps and blurring. Built with Python and Qt.</p>
-      <p class="footer-legal">Free software under the GNU GPL, version 3 or later. Windows is a
-        trademark of Microsoft Corporation; Mac and macOS are trademarks of Apple Inc. ClipShot is not
-        affiliated with either company.</p>
+      <p class="footer-legal">Free software under the GNU GPL, version 3 or later;
+        <a href="https://github.com/Tob1WanKen0bi/ClipShot">source code on GitHub</a>. Windows is a
+        trademark of Microsoft Corporation; Mac and macOS are trademarks of Apple Inc.; Qt is a
+        trademark of The Qt Company Ltd. Other product names belong to their owners. ClipShot is not
+        affiliated with or endorsed by any of them.</p>
     </div>
     <ul class="footer-links">
       <li><a href="#features">Features</a></li>
@@ -1031,6 +1034,8 @@
       <li><a href="#shortcuts">Shortcuts</a></li>
       <li><a href="#settings">Settings</a></li>
       <li><a href="#faq">FAQ</a></li>
+      <li><a href="legal.html#impressum">Impressum</a></li>
+      <li><a href="legal.html#privacy">Privacy</a></li>
     </ul>
   </div>
 </footer>
