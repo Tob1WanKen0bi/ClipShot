@@ -58,9 +58,12 @@ copied to the clipboard, and opened in the editor.
 
 There is one editor window:
 
-- **Top bar:** capture, scrolling capture and record video; undo and redo; copy, save, save as
-  and drag out; the captures folder, settings, **Always on top** (keeps the editor above other
-  windows; off until you press it), and the light/dark theme switch.
+- **Top bar:** capture, scrolling capture and record video; undo and redo; copy; the captures
+  folder, settings, **Always on top** (keeps the editor above other windows; off until you press
+  it), and the light/dark theme switch. There's no save button: every capture is saved as you take
+  it, and edits when you switch to another capture or close the editor (see **Save edits
+  automatically** in Settings). `Ctrl+S` saves straight away, and `Ctrl+Shift+S` saves a copy
+  somewhere else.
 - **Left bar:** the drawing tools, like Photoshop. The chip at the bottom shows the current
   tool's colour and size; click it, or click the active tool again, to change them.
 - **Recent captures tray** along the bottom: every screenshot, recording and GIF in your save

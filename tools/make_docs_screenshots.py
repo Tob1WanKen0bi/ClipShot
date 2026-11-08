@@ -44,6 +44,15 @@ from clipshot.settings_dialog import SettingsDialog  # noqa: E402
 
 # keep the editable layers and video thumbnails of the demo captures out of the real app data
 document.edits_dir = lambda: (TMP / "edits").mkdir(exist_ok=True) or TMP / "edits"
+# and the strip's dates and order of them too
+from clipshot import library  # noqa: E402
+
+
+def _demo_arrangement(self) -> None:
+    self.file, self.data = TMP / "captures.json", {}
+
+
+library._Arrangement.__init__ = _demo_arrangement
 # and this PC's tablet out of the pictures
 wintab.Reader.open = classmethod(lambda cls, hwnd: None)
 wintab.device_name = lambda: "Wacom tablet"
@@ -702,7 +711,7 @@ def shot_record(desk: QImage, mapped: dict[str, QRectF]) -> QImage:
     rect = area.toRect()
     frame = offscreen(recorder._Frame(rect))
     fake = SimpleNamespace(w=rect.width() * DPR, h=rect.height() * DPR,
-                           toggle=lambda: None, discard=lambda: None)
+                           toggle=lambda: None, discard=lambda: None, allow_keys=lambda: None)
     bar = offscreen(recorder._Bar(fake, True, True))
     bar.adjustSize()
     bar.show()

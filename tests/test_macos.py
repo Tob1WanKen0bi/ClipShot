@@ -750,7 +750,7 @@ def test_editor():
         wait(900)
         screenshot(f"editor_{name}")
         ed.grab().save(str(OUT / f"editor_{name}_widget.png"))
-        ok("⌘S" in ed.act_save.toolTip(), f"the tips use Mac keys ({ed.act_save.toolTip()})")
+        ok("⌘C" in ed.act_copy.toolTip(), f"the tips use Mac keys ({ed.act_copy.toolTip()})")
         ed.close()
         wait(300)
     theme.apply("system")
@@ -1088,6 +1088,35 @@ def test_built_app():
     note("what the app printed: " + (OUT / "app_stderr.txt").read_text()[-1500:])
 
 
+def test_update_install():
+    from clipshot import updates
+    dmg = ROOT / "dist" / updates.mac_asset()
+    ok(dmg.exists(), f"the disk image has the name updates look for ({dmg.name})")
+    apps = Path(tempfile.mkdtemp(prefix="clipshot-apps-"))
+    app = apps / "ClipShot.app"
+    subprocess.run(["ditto", str(ROOT / "dist" / "ClipShot.app"), str(app)], check=True)
+    (app / "Contents" / "old-version").write_text("the copy before the update")
+    updates.install_mac(dmg, app)
+    ok(not (app / "Contents" / "old-version").exists() and (app / "Contents" / "MacOS" / "ClipShot").exists(),
+       "the app from the disk image replaced the old one")
+    signed = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], capture_output=True, text=True)
+    ok(signed.returncode == 0, f"and its signature holds {signed.stderr[-300:]}")
+    r = subprocess.run([str(app / "Contents" / "MacOS" / "ClipShot"), "--help"], capture_output=True, text=True, timeout=60)
+    ok(r.returncode == 0, "and it starts")
+    mounted = subprocess.run(["hdiutil", "info"], capture_output=True, text=True).stdout
+    ok(str(dmg) not in mounted, "the disk image isn't left mounted")
+    old = apps / ".ClipShot-old.app"
+    ok(old.exists(), "the old one waits for the next start")
+    real_how, real_target = updates.how, updates.target
+    updates.how, updates.target = (lambda: "mac"), (lambda kind: app)
+    try:
+        updates.clean_up()
+    finally:
+        updates.how, updates.target = real_how, real_target
+    ok(not old.exists(), "which removes it")
+    shutil.rmtree(apps, ignore_errors=True)
+
+
 section("this Mac", test_system)
 section("keys", test_keys)
 section("hotkeys", test_hotkeys)
@@ -1106,6 +1135,7 @@ section("the player", test_player)
 section("settings and starting at sign-in", test_settings)
 section("the recent captures bar", test_library_keys)
 section("the built app", test_built_app)
+section("installing an update", test_update_install)
 
 print(f"\n{sum(results)}/{len(results)} passed", flush=True)
 for item in blocked:

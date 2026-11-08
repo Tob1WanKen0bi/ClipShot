@@ -154,6 +154,7 @@ class CaptureList(QListWidget):
         pm.fill(Qt.transparent)
         self._placeholder = QIcon(pm)
         self._arrangement = _Arrangement()
+        self.before_drag = None      # called with the paths about to be dragged, before they are read
         self.refresh()
 
     def apply_style(self) -> None:
@@ -186,6 +187,11 @@ class CaptureList(QListWidget):
             mime.setImageData(QImage(items[0].data(PATH_ROLE)))
         return mime
 
+    def startDrag(self, actions) -> None:
+        if self.before_drag is not None:
+            self.before_drag([Path(i.data(PATH_ROLE)) for i in self.selectedItems()])
+        super().startDrag(actions)
+
     def supportedDragActions(self):
         return Qt.CopyAction
 
@@ -213,7 +219,8 @@ class CaptureList(QListWidget):
             files.append((st.st_mtime, p))
         for name in set(made) - {p.name for _m, p in files}:
             del made[name]
-        files.sort(key=lambda t: made[t[1].name], reverse=True)
+        # made in the same millisecond (a burst of captures): the one changed last is newer
+        files.sort(key=lambda t: (made[t[1].name], t[0], t[1].name), reverse=True)
         files = files[:TRAY_LIMIT]        # older ones stay in the folder (Open folder button)
         # captures dragged into place keep it; any others come first, newest first
         placed = {name: i for i, name in enumerate(arranged["order"])}

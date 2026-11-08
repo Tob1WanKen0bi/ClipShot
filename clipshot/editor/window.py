@@ -7,9 +7,9 @@ from pathlib import Path
 
 import numpy as np
 import shiboken6
-from PySide6.QtCore import (QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer,
+from PySide6.QtCore import (QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer,
                             QUrl, Signal)
-from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QDrag, QFont,
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QFont,
                            QGuiApplication, QImage, QKeySequence, QPainter, QPalette, QPen,
                            QPixmap, QUndoStack)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QFrame,
@@ -248,36 +248,11 @@ class SwatchButton(QToolButton):
         p.drawText(QRectF(0, 33, self.width(), 16), Qt.AlignCenter, f"{size} px")
 
 
-class DragOutButton(QToolButton):
-    """Drag the (saved) capture into another app: chat, email, Explorer…"""
-
-    def __init__(self, editor: "EditorWindow") -> None:
-        super().__init__()
-        self.editor = editor
-        self._press: QPoint | None = None
-
-    def mousePressEvent(self, e) -> None:
-        self._press = e.position().toPoint()
-        super().mousePressEvent(e)
-
-    def mouseMoveEvent(self, e) -> None:
-        if self._press is None or (e.position().toPoint() - self._press).manhattanLength() < 6:
-            return
-        self._press = None
-        self.setDown(False)
-        path = self.editor.ensure_saved()
-        if path is None:
-            return
-        mime = QMimeData()
-        mime.setUrls([QUrl.fromLocalFile(str(path))])
-        drag = QDrag(self)
-        if self.editor.mode == "image":
-            img = self.editor.render_image()
-            mime.setImageData(img)
-            drag.setPixmap(QPixmap.fromImage(img).scaled(160, 160, Qt.KeepAspectRatio,
-                                                          Qt.SmoothTransformation))
-        drag.setMimeData(mime)
-        drag.exec(Qt.CopyAction)
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return a.resolve() == b.resolve()
+    except OSError:
+        return False
 
 
 class EmptyPage(QWidget):
@@ -388,6 +363,7 @@ class EditorWindow(QMainWindow):
         self.tray.insert_requested.connect(self._insert_file)
         self.tray.renamed.connect(self.file_renamed)
         self.tray.deleted.connect(self.files_deleted)
+        self.tray.before_drag = self._save_if_dragged
         central = QWidget()
         lay = QVBoxLayout(central)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -531,17 +507,10 @@ class EditorWindow(QMainWindow):
             a.setVisible(False)
 
         tb.addWidget(self._spacer())
+        # no Save, Save as or drag handle: captures are saved as they're taken and edits when
+        # switching or closing; Ctrl+S and Ctrl+Shift+S still work, and thumbnails drag out
         self.act_copy = self._action(tb, "copy", "Copy", self.copy_to_clipboard,
                                      "Copy with all annotations (Ctrl+C)")
-        self.act_save = self._action(tb, "save", "Save", self.save, "Save (Ctrl+S)")
-        self.act_saveas = self._action(tb, "saveas", "Save as…", self.save_as,
-                                       "Save as… (Ctrl+Shift+S)")
-        self.drag_btn = DragOutButton(self)
-        self._set_icon(self.drag_btn, "drag")
-        self.drag_btn.setIconSize(QSize(22, 22))
-        self.drag_btn.setAutoRaise(True)
-        self.drag_btn.setToolTip(f"Drag this into another app (chat, email, {FILE_APP}…)")
-        tb.addWidget(self.drag_btn)
         tb.addSeparator()
         self._action(tb, "folder", "Open folder", self.open_folder,
                      "Open the captures folder")
@@ -810,14 +779,11 @@ class EditorWindow(QMainWindow):
         self.stack.setCurrentIndex(PAGES[mode])
         image = mode == "image"
         self.toolbox.setEnabled(image)
-        for a in (self.act_save, self.act_saveas):
-            a.setEnabled(image)
         self.act_undo.setEnabled(image and self.undo.canUndo())
         self.act_redo.setEnabled(image and self.undo.canRedo())
         self.act_copy.setEnabled(mode != "empty")
         self.act_copy.setToolTip(platform_mac.key_text("Copy with all annotations (Ctrl+C)" if image
                                                        else "Copy the file (Ctrl+C)"))
-        self.drag_btn.setEnabled(mode != "empty")
         for w in (self.size_label, self.fit_btn, self.one_btn, self.zoom_label):
             w.setVisible(image)
         for a in self.video_keys:
@@ -1328,6 +1294,12 @@ class EditorWindow(QMainWindow):
         self.tray.refresh()
         self.tray.select_path(path)
         return True
+
+    def _save_if_dragged(self, paths: list[Path]) -> None:
+        """The open capture, dragged out of the strip into another app: with its latest edits."""
+        if self.mode == "image" and self.path is not None and not self.undo.isClean() \
+                and any(_same_file(p, self.path) for p in paths):
+            self.save()
 
     def ensure_saved(self) -> Path | None:
         if self.mode == "video":
