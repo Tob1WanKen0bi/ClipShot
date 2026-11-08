@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QFormLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit,
                                QPushButton, QWidget)
 
-from . import ffmpeg_setup, media, theme, wintab
+from . import ffmpeg_setup, media, theme, updates, wintab
 from .settings import DEFAULT_PATTERN
 
 
@@ -100,9 +100,14 @@ class SettingsDialog(QDialog):
         self.minimized.setToolTip("Turn off to open the editor every time you start ClipShot")
         self.startup = QCheckBox("Start ClipShot when I sign in")
         self.startup.setChecked(settings.start_with_os)
+        self.updates = None
+        if updates.RELEASES and updates.how():
+            self.updates = QCheckBox("Check for updates when ClipShot starts")
+            self.updates.setChecked(settings.check_updates)
         for cb in (self.clip, self.editor, self.autosave, self.autoscroll, self.minimized,
-                   self.startup):
-            form.addRow("", cb)
+                   self.startup, self.updates):
+            if cb is not None:
+                form.addRow("", cb)
 
         # --- pen tablet (Windows reads tablets either through Windows Ink or the driver)
         self.tablet = None
@@ -229,6 +234,8 @@ class SettingsDialog(QDialog):
         s.mic_device = self.mic.currentData() or ""
         if self.startup.isChecked() != s.start_with_os:
             s.start_with_os = self.startup.isChecked()
+        if self.updates is not None:
+            s.check_updates = self.updates.isChecked()
         if self.tablet is not None:
             s.tablet_input = self.tablet.currentData()      # applied right away by the app
         super().accept()

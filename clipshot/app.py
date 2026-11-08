@@ -4,15 +4,17 @@ from __future__ import annotations
 import argparse
 import getpass
 import sys
+import time
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QProcess, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QImage
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QMenuBar, QMessageBox, QSystemTrayIcon
 
-from . import document, ffmpeg_setup, icons, media, migrate, platform_mac, platform_win, theme
+from . import (document, ffmpeg_setup, icons, media, migrate, platform_mac, platform_win, theme,
+               updates)
 from .capture import CaptureSession, Countdown, capture_area, is_wayland
 from .editor import EditorWindow
 from .recorder import RecordSession
@@ -39,6 +41,7 @@ class ClipShot(QObject):
         self._countdown: Countdown | None = None
         self._hotkeys = None
         self._editor_hidden = False
+        self._update_checker = None
 
         self._build_tray()
         if platform_mac.IS_MAC:
@@ -238,6 +241,34 @@ class ClipShot(QObject):
         """The parent for dialogs: with the editor always on top, one without a parent could
         open behind it."""
         return self.editor if self.editor is not None and self.editor.isVisible() else None
+
+    # ------------------------------------------------------------ updates
+    def check_for_updates(self) -> None:
+        if not self.settings.check_updates or not updates.RELEASES or not updates.how():
+            return
+        self._update_checker = updates.Checker(self)
+        self._update_checker.found.connect(self._offer_update)
+        self._update_checker.start()
+
+    def _offer_update(self, release: dict) -> None:
+        if str(release.get("tag_name", "")) == self.settings.skipped_update:
+            return
+        if self._recorder is not None or self._session is not None or self._scroller is not None \
+                or self._countdown is not None:
+            QTimer.singleShot(60_000, lambda: self._offer_update(release))   # not mid-capture
+            return
+        dlg = updates.UpdateDialog(release, self._visible_editor())
+        dlg.exec()
+        if dlg.choice == "skip":
+            self.settings.skipped_update = str(release.get("tag_name", ""))
+        elif dlg.choice == "restart" and dlg.relaunch is not None:
+            program, args = dlg.relaunch
+            start_new = lambda: QProcess.startDetached(program, args)    # noqa: E731
+            self.qapp.aboutToQuit.connect(start_new)
+            if not self.quit():           # an unsaved capture kept the editor open
+                self.qapp.aboutToQuit.disconnect(start_new)
+                self.tray.showMessage("ClipShot", f"ClipShot {dlg.version} is installed. It's "
+                                      "used from the next start.", QSystemTrayIcon.Information, 5000)
 
     def show_settings(self) -> None:
         dlg = SettingsDialog(self.settings, self._visible_editor())
@@ -451,15 +482,16 @@ class ClipShot(QObject):
                 self.tray.showMessage("ClipShot", f"Saved {path.name}",
                                       QSystemTrayIcon.Information, 2500)
 
-    def quit(self) -> None:
+    def quit(self) -> bool:
         if self._recorder is not None:
             self._recorder.stop_blocking()     # keep what was recorded so far
         if self.editor is not None and not self.editor.close():
-            return  # user cancelled closing an unsaved capture
+            return False  # user cancelled closing an unsaved capture
         if self._hotkeys is not None:
             self._hotkeys.stop()
         self.tray.hide()
         self.qapp.quit()
+        return True
 
 
 def _send_to_running(cmd: str) -> bool:
@@ -495,6 +527,7 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--video", action="store_true", help="start or stop a screen recording")
     g.add_argument("--background", action="store_true", help="start minimised to the tray")
     parser.add_argument("file", nargs="?", help="open a PNG or MP4 in the editor")
+    parser.add_argument(updates.AFTER, action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
     if sys.platform == "win32":
@@ -512,6 +545,12 @@ def main(argv: list[str] | None = None) -> int:
            "scroll" if args.scroll else "video" if args.video else
            f"open:{Path(args.file).resolve()}" if args.file else "" if args.background
            else "editor")
+    if args.after_update:
+        cmd = ""                       # to the tray, as at sign-in
+        for _ in range(100):           # the copy that installed this one may still be closing
+            if not _send_to_running("noop"):
+                break
+            time.sleep(0.2)
     if _send_to_running(cmd or "noop"):
         return 0
     platform_mac.start_log()
@@ -519,7 +558,13 @@ def main(argv: list[str] | None = None) -> int:
     migrate.from_screensnap()          # the first start after the rename from ScreenSnap
     migrate.captures_folder_to_clipshot()
     migrate.refresh_autostart()
+    updates.clean_up()
     app = ClipShot(qapp)
+    if args.after_update:
+        QTimer.singleShot(1500, lambda: app.tray.showMessage(
+            "ClipShot", f"ClipShot is updated to {updates.__version__}.",
+            QSystemTrayIcon.Information, 5000))
+    QTimer.singleShot(8000, app.check_for_updates)
     if cmd:
         # "editor" is what a second start asks of the running one; a first start follows Settings
         first = "start" if cmd == "editor" else cmd

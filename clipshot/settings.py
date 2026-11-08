@@ -87,6 +87,23 @@ class Settings:
         self._set("start_minimized", value)
 
     @property
+    def check_updates(self) -> bool:
+        return self._get("check_updates", True, bool)
+
+    @check_updates.setter
+    def check_updates(self, value: bool) -> None:
+        self._set("check_updates", value)
+
+    @property
+    def skipped_update(self) -> str:
+        """The release tag "Skip this version" was clicked for."""
+        return self._get("skipped_update", "")
+
+    @skipped_update.setter
+    def skipped_update(self, value: str) -> None:
+        self._set("skipped_update", value)
+
+    @property
     def autosave_edits(self) -> bool:
         return self._get("autosave_edits", True, bool)
 
