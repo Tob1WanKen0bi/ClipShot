@@ -163,6 +163,18 @@ def scroll_wheel_at(x: int, y: int, notches: int) -> None:
         user32.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, ctypes.c_uint32(notches * 120).value, None)
 
 
+RUNNING_MUTEX = "ClipShotRunning"   # installer\clipshot.iss looks for it
+_running_mutex = None
+
+
+def mark_running() -> None:
+    """A named mutex that lives as long as this process, so the installer and uninstaller can
+    tell that ClipShot is running (in this Windows session) and wait until it has quit."""
+    global _running_mutex
+    if IS_WIN and _running_mutex is None:
+        _running_mutex = kernel32.CreateMutexW(None, False, RUNNING_MUTEX)
+
+
 # --- global hotkeys -----------------------------------------------------
 
 _QT_TO_VK = {

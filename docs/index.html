@@ -385,23 +385,28 @@
       <article class="platform" id="windows">
         <div class="platform-head">
           <span class="os-mark"><svg class="icon"><use href="#i-windows"/></svg></span>
-          <div><h3>Windows 11</h3><p>Run it straight from the folder, or build a program file.</p></div>
+          <div><h3>Windows 11</h3><p>Install it, or run the single program file.</p></div>
         </div>
         <ol class="steps">
-          <li><strong>Get the ClipShot folder</strong>
-            <p>Copy it to your computer, for example into <code>Documents</code>.</p></li>
-          <li><strong>Start it</strong>
+          <li><strong>Install it</strong>
             <div class="choice">
-              <p><strong>Easiest:</strong> double-click <code>run.bat</code>. The first start sets
-                everything up (about 140&nbsp;MB, a few minutes); later starts are quick. This needs
-                Python 3.10 or newer; if it's missing, install it from
-                <a href="https://www.python.org/downloads/">python.org</a> first.</p>
+              <p><strong>With the installer:</strong> run <code>ClipShot-Setup.exe</code>. It installs
+                ClipShot for you alone, so it needs no admin rights, and adds it to the Start menu.
+                Tick the boxes for a desktop shortcut and for starting ClipShot when you sign in.
+                ClipShot isn't signed, so Windows may warn you first: choose <em>More info</em>, then
+                <em>Run anyway</em>. To update, run a newer installer; your settings stay.</p>
             </div>
             <div class="choice">
-              <p><strong>As a program file:</strong> double-click <code>build.bat</code>. You get
-                <code>dist\ClipShot\ClipShot.exe</code>, which starts without Python. For a single
-                file you can copy to another PC, run <code>build.bat onefile</code> instead (type it in a
-                Command Prompt opened in the folder); you get <code>dist\ClipShot.exe</code>.</p>
+              <p><strong>Portable:</strong> <code>ClipShot.exe</code> on its own is the whole program
+                in one file. Put it anywhere, for example on a USB stick, and double-click it.</p>
+            </div>
+            <div class="choice">
+              <p><strong>From the source folder:</strong> double-click <code>run.bat</code>; the first
+                start sets everything up (about 140&nbsp;MB, a few minutes) and needs Python 3.10 or
+                newer from <a href="https://www.python.org/downloads/">python.org</a>.
+                <code>build.bat installer</code> builds <code>dist\ClipShot-Setup.exe</code> (with
+                <a href="https://jrsoftware.org/isinfo.php">Inno Setup 7</a>), and
+                <code>build.bat onefile</code> just <code>dist\ClipShot.exe</code>.</p>
             </div></li>
           <li><strong>Let ClipShot have the <kbd>Print</kbd> key</strong>
             <p>Windows 11 gives it to its own screenshot tool. Open <em>Settings › Accessibility ›
@@ -1006,6 +1011,15 @@
         <div class="card-body">
           <p>Tick <strong>Start ClipShot when I sign in</strong> in Settings. It then starts quietly
             in the tray each time you sign in.</p>
+        </div>
+      </details>
+      <details class="card">
+        <summary>How do I remove ClipShot from Windows?</summary>
+        <div class="card-body">
+          <p>Open <em>Settings › Apps › Installed apps</em>, find ClipShot and choose
+            <strong>Uninstall</strong>. It closes ClipShot and removes the program, its shortcuts and
+            its start at sign-in. Your captures, your edits to them and your settings stay, in case
+            you install it again. The portable <code>ClipShot.exe</code> you simply delete.</p>
         </div>
       </details>
     </div>
