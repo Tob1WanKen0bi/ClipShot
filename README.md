@@ -2,7 +2,8 @@
 
 A free screenshot and screen-recording tool with a simple editor for marking up your captures.
 Screenshots are saved as PNG and recordings as MP4, which you can export as MP4 or GIF. Built with
-Python and Qt (PySide6). It runs on Windows 11 (first priority), on macOS 14.4 or newer (see
+Python and Qt (PySide6). It runs on Windows 11 (first priority; see
+[Windows](#windows)), on macOS 14.4 or newer (see
 [macOS](#macos)) and on Linux (set up for Rocky Linux 9 with KDE Plasma; see
 [Linux](#linux-rocky-linux-9-with-kde-plasma)). ClipShot is free software under the GPL; see
 [License](#license).
@@ -10,9 +11,10 @@ Python and Qt (PySide6). It runs on Windows 11 (first priority), on macOS 14.4 o
 ## Run
 
 ```bat
-run.bat            :: Windows, from source (creates .venv on first start)
-build.bat          :: builds a standalone dist\ClipShot\ClipShot.exe
-build.bat onefile  :: builds dist\ClipShot.exe, a single file to copy to another PC
+run.bat             :: Windows, from source (creates .venv on first start)
+build.bat           :: builds a standalone dist\ClipShot\ClipShot.exe
+build.bat onefile   :: builds dist\ClipShot.exe, a single file to copy to another PC
+build.bat installer :: builds dist\ClipShot.exe and the installer dist\ClipShot-Setup.exe
 ```
 ```sh
 bash install-linux.sh   # Linux (made for Rocky Linux 9 + KDE): sets it up, adds a menu entry
@@ -144,6 +146,28 @@ covered can be recovered from it. The editable layers are kept privately in
 `%LOCALAPPDATA%\ClipShot\ClipShot\edits` (`~/.local/share/ClipShot/ClipShot/edits` on
 Linux). They are matched to the PNG by its contents, so renaming or moving the file keeps it
 editable. If another program changes the PNG, it opens as a flat image.
+
+## Windows
+
+Run `ClipShot-Setup.exe`. It installs ClipShot for you alone, into
+`%LOCALAPPDATA%\Programs\ClipShot`, so it needs no admin rights, and adds it to the Start menu.
+It can also add a desktop shortcut and start ClipShot when you sign in, and it offers to start
+ClipShot when it's done. It shows ClipShot's licence, the GPL, and installs it with the program.
+ClipShot isn't signed, so Windows may warn you first: choose **More info**, then **Run anyway**.
+
+- **Upgrading:** run a newer `ClipShot-Setup.exe`. It closes a running ClipShot first, and keeps
+  your settings and whether ClipShot starts when you sign in. If an older copy somewhere else
+  (on the Desktop, say) was the one starting at sign-in, the installed one now starts instead.
+- **Uninstalling:** **Settings › Apps › Installed apps › ClipShot › Uninstall**. It closes
+  ClipShot and removes the program, its shortcuts and its entry for starting at sign-in. Your
+  captures, your edits to them and your settings stay, and so does ffmpeg if ClipShot downloaded
+  it (in `%LOCALAPPDATA%\ClipShot`).
+- **Portable:** `ClipShot.exe` on its own is the whole program in one file. Put it anywhere, for
+  example on a USB stick, and double-click it; it needs no installing.
+- **Building:** `build.bat installer` builds `dist\ClipShot.exe`, then `dist\ClipShot-Setup.exe`
+  from [installer/clipshot.iss](installer/clipshot.iss). It needs
+  [Inno Setup 7](https://jrsoftware.org/isinfo.php): `winget install JRSoftware.InnoSetup`, or
+  its installer from the website (installing it for yourself only is enough).
 
 ## macOS
 
@@ -300,7 +324,8 @@ for Python (LGPL-3.0), the FFmpeg libraries inside Qt Multimedia (LGPL-2.1 or la
 Python and NumPy. [licenses/THIRD-PARTY-NOTICES.md](licenses/THIRD-PARTY-NOTICES.md) lists them
 with their licences and sources, and says how to use ClipShot with a different Qt. The licence
 texts are inside the program (**About ClipShot › Licences…**), and the build scripts also put
-them next to the `.exe` or into the disk image, so share them with it.
+them next to the `.exe` or into the disk image, so share them with it. The installer carries them
+too and installs them next to `ClipShot.exe`.
 
 Windows is a trademark of Microsoft Corporation; Mac and macOS are trademarks of Apple Inc.; Qt
 is a trademark of The Qt Company Ltd. Other product names in this README belong to their owners.

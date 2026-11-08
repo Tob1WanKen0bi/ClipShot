@@ -192,6 +192,8 @@ class ClipShot(QObject):
             self.show_editor()
         elif cmd == "start":
             self._start_up()
+        elif cmd == "quit":            # sent by the Windows installer and uninstaller
+            self.quit()
 
     def _start_up(self) -> None:
         """A plain start: wait in the tray if Settings says so. Without a tray there would be
@@ -560,6 +562,7 @@ def main(argv: list[str] | None = None) -> int:
     if _send_to_running(cmd or "noop"):
         return 0
     platform_mac.start_log()
+    platform_win.mark_running()
 
     migrate.from_screensnap()          # the first start after the rename from ScreenSnap
     migrate.captures_folder_to_clipshot()
