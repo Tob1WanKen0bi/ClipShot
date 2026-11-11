@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QPushButton, QWidget)
 
 from . import ffmpeg_setup, media, theme, updates, wintab
-from .settings import DEFAULT_PATTERN
+from .settings import DEFAULT_PATTERN, RECORD_FPS
 
 
 def _row(*widgets) -> QWidget:
@@ -141,6 +141,13 @@ class SettingsDialog(QDialog):
         form.addRow("", _row(self.ffmpeg_status, self.get_ffmpeg))
         self.mic = QComboBox()
         form.addRow("Microphone", self.mic)
+        self.fps = QComboBox()
+        for n in RECORD_FPS:
+            self.fps.addItem(f"{n} frames per second" + (" (default)" if n == RECORD_FPS[0] else ""), n)
+        self.fps.setCurrentIndex(max(0, self.fps.findData(getattr(settings, "record_fps", RECORD_FPS[0]))))
+        self.fps.setToolTip("Fewer frames a second are lighter on the computer: try 25 or 24 if a "
+                            "recording stutters")
+        form.addRow("Recording frame rate", self.fps)
         self.ffmpeg.editingFinished.connect(self._refresh_video)
         self._refresh_video()
 
@@ -232,6 +239,7 @@ class SettingsDialog(QDialog):
         s.start_minimized = self.minimized.isChecked()
         s.ffmpeg_path = self.ffmpeg.text().strip()
         s.mic_device = self.mic.currentData() or ""
+        s.record_fps = self.fps.currentData()
         if self.startup.isChecked() != s.start_with_os:
             s.start_with_os = self.startup.isChecked()
         if self.updates is not None:

@@ -13,7 +13,7 @@ from PySide6.QtCore import QElapsedTimer, QObject, QProcess, QRect, Qt, QTimer, 
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QWidget
 
-from . import inputs, media, platform_mac
+from . import icons, inputs, media, platform_mac, system_sound
 from .capture import BAR_WINDOW, ScreenShot, exclude_from_capture, shape_as_frame
 from .theme import UI_FONT, pt
 
@@ -47,7 +47,8 @@ class _Frame(QWidget):
 
 
 class _Bar(QWidget):
-    def __init__(self, session: "RecordSession", mic_available: bool, mic_on: bool) -> None:
+    def __init__(self, session: "RecordSession", mic_available: bool, mic_on: bool,
+                 system_available: bool = False, system_on: bool = False) -> None:
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | BAR_WINDOW)
         self.setWindowTitle("ClipShot – recording")
         self.setStyleSheet(
@@ -59,7 +60,8 @@ class _Bar(QWidget):
             "QCheckBox:disabled{color:#888;}"
             "QCheckBox::indicator{width:14px;height:14px;border:1px solid #9a9a9a;"
             "border-radius:3px;background:#2b2b2b;}"
-            "QCheckBox::indicator:checked{background:#0067c0;border-color:#4ea3ff;}"
+            "QCheckBox::indicator:checked{background:#0067c0;border-color:#4ea3ff;"
+            f"image:url({icons.check_mark_file()});}}"
             "QCheckBox::indicator:disabled{border-color:#555;}")
         lay = QHBoxLayout(self)
         lay.setContentsMargins(10, 6, 10, 6)
@@ -74,6 +76,13 @@ class _Bar(QWidget):
         self.mic.setChecked(mic_on and mic_available)
         self.mic.setToolTip("Record sound from your microphone" if mic_available
                             else "No microphone found")
+        self.system = QCheckBox("System sound")
+        self.system.setEnabled(system_available)
+        self.system.setChecked(system_on and system_available)
+        self.system.setToolTip(
+            "Record what the computer plays: videos, calls, notifications" if system_available
+            else "macOS doesn't let apps record the computer's sound without an extra audio driver"
+            if platform_mac.IS_MAC else "No sound output found")
         self.rec = QPushButton("●  Record")
         self.rec.setObjectName("rec")
         self.rec.clicked.connect(session.toggle)
@@ -98,14 +107,18 @@ class _Bar(QWidget):
             self.inputs_on.setText("Mouse on, keys off")
             self.inputs_on.setStyleSheet("color:#ffb020;")
             self.inputs_on.setToolTip(self.allow_keys.toolTip())
-        for w in (self.size_label, self.time, self.mic, self.mic_on, self.inputs_on, self.allow_keys,
-                  self.rec, self.cancel):
+        for w in (self.size_label, self.time, self.mic, self.system, self.mic_on, self.inputs_on,
+                  self.allow_keys, self.rec, self.cancel):
             lay.addWidget(w)
 
     def set_recording(self) -> None:
         self.size_label.hide()
-        self.mic_on.setVisible(self.mic.isChecked())
+        sound = [name for box, name in ((self.mic, "Mic"), (self.system, "sound"))
+                 if box.isChecked()]
+        self.mic_on.setText(" + ".join(sound).capitalize() + " on")
+        self.mic_on.setVisible(bool(sound))
         self.mic.hide()
+        self.system.hide()
         self.inputs_on.show()
         self.allow_keys.hide()
         self.time.show()
@@ -149,8 +162,10 @@ class RecordSession(QObject):
         self._launched = self._stopped = 0.0
         self._first_frame: float | None = None
         self.mics = media.list_microphones(ffmpeg)
+        self.loopback: system_sound.Loopback | None = None
         self.frame = _Frame(self.global_rect)
-        self.bar = _Bar(self, bool(self.mics), settings.record_mic)
+        self.bar = _Bar(self, bool(self.mics), settings.record_mic, system_sound.available(),
+                        getattr(settings, "record_system_sound", False))
         self.clock = QElapsedTimer()
         self.ticker = QTimer(self, interval=250)
         self.ticker.timeout.connect(self._tick)
@@ -206,19 +221,36 @@ class RecordSession(QObject):
         elif self.state == RECORDING:
             self.stop()
 
+    def _system(self) -> list[str] | None:
+        """ffmpeg's input options for the computer's own sound, if ticked and it can be had."""
+        if not self.bar.system.isChecked():
+            return None
+        if media.IS_WIN:
+            self.loopback = system_sound.Loopback(lambda: self._first_frame)
+            if not self.loopback.start():
+                print(f"system sound: {self.loopback.error}", flush=True)
+                self.loopback.stop()
+                self.loopback = None
+                return None
+            return self.loopback.ffmpeg_input()
+        monitor = system_sound.linux_monitor()
+        return ["-thread_queue_size", "512", "-f", "pulse", "-i", monitor] if monitor else None
+
     def begin(self) -> None:
         self.settings.record_mic = self.bar.mic.isChecked()
+        self.settings.record_system_sound = self.bar.system.isChecked()
+        fps = getattr(self.settings, "record_fps", 30)
         self.out = self.settings.new_capture_path(".mp4")
         if media.IS_MAC:
             # one display, in its own pixels; the mouse is reported in points
             args = media.record_args(self.ffmpeg, self.screen_x, self.screen_y, self.w, self.h,
-                                     self.out, mic=self._mic(),
+                                     self.out, mic=self._mic(), fps=fps,
                                      screen=platform_mac.display_index(self.shot.geo))
             r = self.global_rect
             area = (r.x(), r.y(), r.width(), r.height())
         else:
             args = media.record_args(self.ffmpeg, self.x, self.y, self.w, self.h, self.out,
-                                     mic=self._mic())
+                                     mic=self._mic(), fps=fps, system=self._system())
             area = (self.x, self.y, self.w, self.h)
         self.tracker = inputs.Tracker(area)
         self.tracker.start()
@@ -262,6 +294,8 @@ class RecordSession(QObject):
     def discard(self) -> None:
         state, self.state = self.state, "discarded"
         self.ticker.stop()
+        if self.loopback is not None:
+            self.loopback.stop()
         if self.proc is not None and self.proc.state() != QProcess.NotRunning:
             self.proc.finished.disconnect(self._proc_finished)
             self.proc.kill()
@@ -329,6 +363,8 @@ class RecordSession(QObject):
         self.failed.emit(message)
 
     def _close(self) -> None:
+        if self.loopback is not None:
+            self.loopback.stop()
         self._finish_tracking()
         self.frame.close()
         self.bar.close()

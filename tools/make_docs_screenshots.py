@@ -712,7 +712,7 @@ def shot_record(desk: QImage, mapped: dict[str, QRectF]) -> QImage:
     frame = offscreen(recorder._Frame(rect))
     fake = SimpleNamespace(w=rect.width() * DPR, h=rect.height() * DPR,
                            toggle=lambda: None, discard=lambda: None, allow_keys=lambda: None)
-    bar = offscreen(recorder._Bar(fake, True, True))
+    bar = offscreen(recorder._Bar(fake, True, True, True, False))
     bar.adjustSize()
     bar.show()
     settle()

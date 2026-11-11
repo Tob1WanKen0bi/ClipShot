@@ -45,7 +45,7 @@ needed. An ffmpeg you installed yourself (for example with `winget install Gyan.
 | `Print` | Freezes the screen. **Drag** to select a region, or **click** to capture the highlighted window. Use the **mouse wheel** to switch between the window and smaller UI elements inside it. A magnifier shows pixel coordinates and colours. Press `Esc` or right-click to cancel. |
 | `Ctrl+Shift+Print` | Captures exactly the same area as the last screenshot, without selecting again (the screenshot delay applies). Also in the menu of the arrow beside **Capture** and in the tray menu. Before the first screenshot, you pick the area as usual. |
 | `Ctrl+Print` | Scrolling capture: select the scrollable area (or click a window). ClipShot scrolls it automatically and stitches the frames into one tall PNG. Turn off **Auto-scroll** to scroll yourself. Click **Done** to finish. |
-| `Shift+Print` | Record a video: drag an area, click a window, or press `Enter` for the whole screen. Tick **Microphone** to record sound, then click **Record**. Press **Stop** (or the hotkey again) to finish, or **Discard** to throw it away. The frame and the bar are not recorded. |
+| `Shift+Print` | Record a video: drag an area, click a window, or press `Enter` for the whole screen. Tick **Microphone** to record your voice and **System sound** to record what the computer plays (both are mixed into one track; not on macOS), then click **Record**. Recordings run at 30 frames per second; if one stutters, choose 25 or 24 under **Recording frame rate** in Settings. Press **Stop** (or the hotkey again) to finish, or **Discard** to throw it away. The frame and the bar are not recorded. |
 
 The same three buttons sit at the top of the editor. The editor hides itself while you capture.
 
@@ -181,6 +181,8 @@ with Python 3.10 or newer. A build only runs on the kind of processor it was mad
   **Privacy & Security › Screen & System Audio Recording**, then quit and reopen it. Without
   this a capture would show only the wallpaper, so ClipShot asks instead of capturing.
 - **Microphone permission:** macOS asks the first time you record with **Microphone** ticked.
+- **No system sound:** macOS doesn't let an app record what the computer plays without an extra
+  audio driver, so **System sound** is greyed out on a Mac.
 - **Input Monitoring permission:** your first recording makes macOS ask. Without it, macOS keeps
   the keys you press from ClipShot, so **Show mouse & keys** shows only mouse buttons and modifier
   keys such as `⌘`, and the recording bar says **Mouse on, keys off**. Use **Allow keys…** on the

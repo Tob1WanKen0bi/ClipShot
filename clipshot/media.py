@@ -130,9 +130,12 @@ def list_microphones(ffmpeg: str | None) -> list[str]:
 
 
 def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
-                mic: str | None = None, fps: int = 30, screen: int = 0) -> list[str]:
+                mic: str | None = None, fps: int = 30, screen: int = 0,
+                system: list[str] | None = None) -> list[str]:
     """Screen area in physical desktop pixels -> ffmpeg command line. On macOS, in pixels of
     display number `screen`: its grabber takes one whole display, and the area is cut from it.
+    `system`: ffmpeg's input options for the computer's own sound (see system_sound), mixed
+    with the microphone when both are on.
 
     The recording is the high-quality master; exports re-encode it smaller.
     """
@@ -157,12 +160,17 @@ def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
                  "-draw_mouse", "1", "-video_size", f"{w}x{h}", "-i", f"{display}+{x},{y}"]
         if mic:
             args += ["-thread_queue_size", "512", "-f", "pulse", "-i", mic]
+    if system and not IS_MAC:
+        args += system
+        if mic:                      # inputs: 0 the screen, 1 the microphone, 2 the computer
+            args += ["-filter_complex", "[1:a][2:a]amix=inputs=2:duration=longest:normalize=0[a]",
+                     "-map", "0:v", "-map", "[a]"]
     # constant frame rate: a frame the grabber missed is repeated instead of leaving a gap,
     # so frame-by-frame stepping and GIF timing stay even
     args += ["-fps_mode", "cfr", "-r", str(fps),
              "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p"]
-    if mic:
-        args += ["-c:a", "aac", "-b:a", "160k"]
+    if mic or system:
+        args += ["-c:a", "aac", "-b:a", "160k", "-ac", "2"]
     return args + ["-movflags", "+faststart", str(out)]
 
 

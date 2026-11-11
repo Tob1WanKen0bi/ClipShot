@@ -1,8 +1,11 @@
 """Line icons drawn from inline SVG so the app needs no image assets."""
 from __future__ import annotations
 
+import getpass
 import math
+import tempfile
 from functools import lru_cache
+from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QLinearGradient, QPainter, \
@@ -104,6 +107,29 @@ def icon(name: str, color: QColor | str | None = None, underline: QColor | str |
             p.end()
         ic.addPixmap(QPixmap.fromImage(img))
     return ic
+
+
+CHECK = '<path d="M5.5 12.5l4.2 4.2L18.5 7.5" stroke-width="3.2"/>'
+
+
+@lru_cache(maxsize=1)
+def check_mark_file() -> str:
+    """A white tick for style sheets (QCheckBox::indicator:checked), which only take images
+    from files: check.png and check@2x.png, which Qt uses on high-resolution screens."""
+    folder = Path(tempfile.gettempdir()) / f"clipshot-{getpass.getuser()}"
+    svg = _S.format(c="#ffffff", body=CHECK)
+    try:
+        folder.mkdir(exist_ok=True)
+        for name, size in (("check.png", 14), ("check@2x.png", 28)):
+            img = QImage(size, size, QImage.Format_ARGB32_Premultiplied)
+            img.fill(Qt.transparent)
+            p = QPainter(img)
+            QSvgRenderer(QByteArray(svg.encode())).render(p)
+            p.end()
+            img.save(str(folder / name))
+    except OSError:
+        pass          # the box is still blue when ticked
+    return (folder / "check.png").as_posix()
 
 
 APP_ICON_SIZES = (16, 20, 24, 32, 48, 64, 128, 256)     # 20: tray and title bar at 125 %

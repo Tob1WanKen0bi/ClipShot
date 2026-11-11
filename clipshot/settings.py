@@ -13,6 +13,7 @@ RUN_KEY = r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run"
 MAC_AGENT = "io.github.tob1wanken0bi.clipshot"
 DEFAULT_PATTERN = "ClipShot_%Y-%m-%d_%H-%M-%S"
 OLD_DEFAULT_PATTERN = "Snap_%Y-%m-%d_%H-%M-%S"
+RECORD_FPS = (30, 25, 24)        # frames per second a recording can have; the first is the default
 
 
 def _default_save_dir() -> Path:
@@ -151,6 +152,23 @@ class Settings:
     @record_mic.setter
     def record_mic(self, value: bool) -> None:
         self._set("record_mic", value)
+
+    @property
+    def record_system_sound(self) -> bool:
+        return self._get("record_system_sound", False, bool)
+
+    @record_system_sound.setter
+    def record_system_sound(self, value: bool) -> None:
+        self._set("record_system_sound", value)
+
+    @property
+    def record_fps(self) -> int:
+        value = self._get("record_fps", 30, int)
+        return value if value in RECORD_FPS else 30
+
+    @record_fps.setter
+    def record_fps(self, value: int) -> None:
+        self._set("record_fps", int(value))
 
     @property
     def mic_device(self) -> str:

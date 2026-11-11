@@ -169,7 +169,7 @@
       <a class="feature" href="#recording">
         <span class="badge-icon"><svg class="icon"><use href="#i-record"/></svg></span>
         <h3>Screen recording</h3>
-        <p>Record an area, a window or the whole screen as a video, with your microphone if you like.</p>
+        <p>Record an area, a window or the whole screen as a video, with your microphone and the computer's sound if you like.</p>
         <span class="more">How it works →</span>
       </a>
       <a class="feature" href="#video">
@@ -270,7 +270,7 @@
         <p>Press <kbd>Shift</kbd>&nbsp;<kbd>Print</kbd>, then drag an area, click a window, or press <kbd>Enter</kbd>
           for the whole screen. A small bar appears below it.</p>
         <ul class="ticks">
-          <li>Tick <strong>Microphone</strong> to record your voice, then click <strong>Record</strong>.</li>
+          <li>Tick <strong>Microphone</strong> to record your voice and <strong>System sound</strong> to record what the computer plays (Windows and Linux), then click <strong>Record</strong>. Both go into one sound track.</li>
           <li>ClipShot notes which mouse buttons and keys you press, such as <kbd>Alt</kbd> + Left Mouse, so the editor can show them. Typed text counts too, so don't type passwords while recording.</li>
           <li>Click <strong>Stop</strong>, or press <kbd>Shift</kbd>&nbsp;<kbd>Print</kbd> again, to finish. <strong>Discard</strong> throws the recording away.</li>
           <li>The frame and the bar never show up in the video.</li>
@@ -281,7 +281,7 @@
         </figure>
       </div>
       <figure class="shot">
-        <a class="zoom" href="img/record.webp"><img src="img/record.webp" width="1280" height="720" loading="lazy" alt="Getting ready to record: a dashed orange frame marks the area, and a dark bar below it shows the size 1840 by 1040, a ticked Microphone checkbox and Record and Cancel buttons."></a>
+        <a class="zoom" href="img/record.webp"><img src="img/record.webp" width="1280" height="720" loading="lazy" alt="Getting ready to record: a dashed orange frame marks the area, and a dark bar below it shows the size 1840 by 1040, a ticked Microphone checkbox, a System sound checkbox and Record and Cancel buttons."></a>
       </figure>
     </article>
 
@@ -562,7 +562,7 @@
             <ol>
               <li>Press <kbd>Shift</kbd>&nbsp;<kbd>Print</kbd> or click <strong>Record video</strong>.</li>
               <li>Drag an area, click a window, or press <kbd>Enter</kbd> for the whole screen.</li>
-              <li>Tick <strong>Microphone</strong> to record your voice, then click <strong>Record</strong>.</li>
+              <li>Tick <strong>Microphone</strong> and, if you like, <strong>System sound</strong>, then click <strong>Record</strong>.</li>
               <li>When you're done, click <strong>Stop</strong> or press <kbd>Shift</kbd>&nbsp;<kbd>Print</kbd> again.</li>
             </ol>
             <p>The video opens in the editor. The first time, ClipShot may ask to download ffmpeg, which it needs for videos.</p>
@@ -813,7 +813,7 @@
     </div>
     <div class="settings-layout">
       <figure class="shot plain">
-        <a class="zoom" href="img/settings.webp"><img src="img/settings.webp" width="574" height="833" loading="lazy" alt="The ClipShot settings window with theme, save folder, file name pattern, hotkeys, screenshot delay, checkboxes for clipboard, editor, automatic saving, auto-scroll and starting at sign-in, pen tablet, ffmpeg and microphone."></a>
+        <a class="zoom" href="img/settings.webp"><img src="img/settings.webp" width="574" height="870" loading="lazy" alt="The ClipShot settings window with theme, save folder, file name pattern, hotkeys, screenshot delay, checkboxes for clipboard, editor, automatic saving, auto-scroll and starting at sign-in, pen tablet, ffmpeg, microphone and recording frame rate."></a>
       </figure>
       <dl class="settings">
         <dt>Theme</dt>
@@ -852,7 +852,10 @@
           ffmpeg if it's missing. You can also point to a copy of your own.</dd>
         <dt>Microphone</dt>
         <dd>Which microphone to record from. Whether sound is recorded at all is the
-          <strong>Microphone</strong> box on the recording bar.</dd>
+          <strong>Microphone</strong> box on the recording bar, next to <strong>System sound</strong>.</dd>
+        <dt>Recording frame rate</dt>
+        <dd>30 frames per second, or 25 or 24, which are lighter on the computer. Choose one of those
+          if a recording stutters, for example when recording a large screen.</dd>
       </dl>
     </div>
   </div>
@@ -967,9 +970,10 @@
       <details class="card">
         <summary>My recording has no sound</summary>
         <div class="card-body">
-          <p>Tick <strong>Microphone</strong> on the recording bar before clicking
-            <strong>Record</strong>. If you have more than one microphone, choose the right one in
-            Settings. ClipShot records your microphone, not the sound your computer plays.</p>
+          <p>Tick <strong>Microphone</strong> for your voice, or <strong>System sound</strong> for what
+            the computer plays, on the recording bar before clicking <strong>Record</strong>. If you
+            have more than one microphone, choose the right one in Settings. On a Mac, ClipShot can
+            only record the microphone: macOS needs an extra audio driver for the computer's sound.</p>
         </div>
       </details>
       <details class="card">
