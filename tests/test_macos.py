@@ -898,7 +898,17 @@ def test_built_app():
         return subprocess.run(["pgrep", "-f", str(exe)], capture_output=True, text=True).stdout.split()
 
     def ask(*args):
-        subprocess.run([str(exe), *args], timeout=30, check=False)
+        p = subprocess.Popen([str(exe), *args])
+        try:
+            p.wait(30)
+        except subprocess.TimeoutExpired:
+            ok(False, f"a second start with {list(args)} hands over and ends")
+            stack = subprocess.run(["sample", str(p.pid), "2"], capture_output=True, text=True).stdout
+            note("where it hangs:\n" + "\n".join(line for line in stack.splitlines()
+                                                    if "Thread" in line or "Py" in line or "Qt" in line)[:4000])
+            note("ClipShot's log:\n" + mac.log_file().read_text()[-2500:])
+            note(subprocess.run(["pgrep", "-fl", "ClipShot"], capture_output=True, text=True).stdout)
+            p.kill()
 
     def captures(pattern):
         return len(list(save_dir.glob(pattern)))

@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QElapsedTimer, QObject, QProcess, QRect, Qt, QTimer, Signal
+from PySide6.QtCore import QElapsedTimer, QObject, QPoint, QProcess, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QWidget
 
@@ -18,6 +18,9 @@ from .capture import BAR_WINDOW, ScreenShot, exclude_from_capture, shape_as_fram
 from .theme import UI_FONT, pt
 
 READY, RECORDING, STOPPING = "ready", "recording", "stopping"
+MIN_SIDE = 40          # the smallest area the corners can be dragged to, in screen points
+HANDLE = 14            # a corner handle's size
+FRAME_COLOR = "#ff7a1a"
 
 
 class _Frame(QWidget):
@@ -29,9 +32,13 @@ class _Frame(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WA_MacAlwaysShowToolWindow)
+        self.recording = False
+        self.set_area(rect)
+
+    def set_area(self, rect: QRect) -> None:
         self.setGeometry(rect.adjusted(-4, -4, 4, 4))
         shape_as_frame(self, 4)
-        self.recording = False
+        self.update()
 
     def set_recording(self, on: bool) -> None:
         self.recording = on
@@ -42,8 +49,65 @@ class _Frame(QWidget):
         if self.recording:
             p.setPen(QPen(QColor("#e81123"), 3))
         else:
-            p.setPen(QPen(QColor("#ff7a1a"), 3, Qt.DashLine))
+            p.setPen(QPen(QColor(FRAME_COLOR), 3, Qt.DashLine))
         p.drawRect(self.rect().adjusted(1, 1, -2, -2))
+
+
+class _Corner(QWidget):
+    """A handle on one corner of the frame: drag it to change the area before recording."""
+    CURSORS = {"tl": Qt.SizeFDiagCursor, "br": Qt.SizeFDiagCursor,
+               "tr": Qt.SizeBDiagCursor, "bl": Qt.SizeBDiagCursor}
+
+    def __init__(self, session: "RecordSession", corner: str) -> None:
+        # past the window manager on X11: KWin passes no clicks to a tool window that doesn't
+        # take focus, and a normal one would show in the taskbar (Windows and macOS ignore it)
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+                         | Qt.WindowDoesNotAcceptFocus | Qt.X11BypassWindowManagerHint)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_MacAlwaysShowToolWindow)
+        self.session, self.corner = session, corner
+        self.setFixedSize(HANDLE, HANDLE)
+        self.setCursor(self.CURSORS[corner])
+        self.setToolTip("Drag to change the area")
+        self._press: QPoint | None = None
+        self._start = QRect()
+
+    def place(self, outer: QRect) -> None:
+        """Centred on its corner of the frame's outer edge."""
+        point = {"tl": outer.topLeft(), "tr": outer.topRight(), "bl": outer.bottomLeft(),
+                 "br": outer.bottomRight()}[self.corner]
+        self.move(point - QPoint(HANDLE // 2, HANDLE // 2))
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("white"))
+        p.setPen(QPen(QColor(FRAME_COLOR), 2))
+        p.drawRect(self.rect().adjusted(1, 1, -1, -1))
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.LeftButton:
+            self._press = e.globalPosition().toPoint()
+            self._start = QRect(self.session.global_rect)
+
+    def mouseMoveEvent(self, e) -> None:
+        if self._press is None:
+            return
+        d = e.globalPosition().toPoint() - self._press
+        s = self._start
+        left, top, right, bottom = s.left(), s.top(), s.right(), s.bottom()
+        # the dragged corner moves; it stops MIN_SIDE short of the opposite one
+        if "l" in self.corner:
+            left = min(left + d.x(), right - MIN_SIDE + 1)
+        else:
+            right = max(right + d.x(), left + MIN_SIDE - 1)
+        if "t" in self.corner:
+            top = min(top + d.y(), bottom - MIN_SIDE + 1)
+        else:
+            bottom = max(bottom + d.y(), top + MIN_SIDE - 1)
+        self.session.change_area(QRect(QPoint(left, top), QPoint(right, bottom)))
+
+    def mouseReleaseEvent(self, _e) -> None:
+        self._press = None
 
 
 class _Bar(QWidget):
@@ -145,15 +209,8 @@ class RecordSession(QObject):
         super().__init__(parent)
         self.settings = settings
         self.ffmpeg = ffmpeg
-        d = shot.dpr
-        x1, y1 = round(local_rect.left() * d), round(local_rect.top() * d)
-        x2, y2 = round((local_rect.right() + 1) * d), round((local_rect.bottom() + 1) * d)
-        # H.264 needs even sizes
-        self.w, self.h = max(2, (x2 - x1) // 2 * 2), max(2, (y2 - y1) // 2 * 2)
-        self.x, self.y = shot.phys_origin.x() + x1, shot.phys_origin.y() + y1
-        self.screen_x, self.screen_y = x1, y1
         self.shot = shot
-        self.global_rect = local_rect.translated(shot.geo.topLeft())
+        self._set_area(local_rect)
         self.state = READY
         self.out: Path | None = None
         self.proc: QProcess | None = None
@@ -166,15 +223,57 @@ class RecordSession(QObject):
         self.frame = _Frame(self.global_rect)
         self.bar = _Bar(self, bool(self.mics), settings.record_mic, system_sound.available(),
                         getattr(settings, "record_system_sound", False))
+        self.corners = [_Corner(self, c) for c in ("tl", "tr", "bl", "br")]
         self.clock = QElapsedTimer()
         self.ticker = QTimer(self, interval=250)
         self.ticker.timeout.connect(self._tick)
+
+    def _set_area(self, local_rect: QRect) -> None:
+        """The area in the screen's points -> what ffmpeg needs, in physical pixels."""
+        d = self.shot.dpr
+        x1, y1 = round(local_rect.left() * d), round(local_rect.top() * d)
+        x2, y2 = round((local_rect.right() + 1) * d), round((local_rect.bottom() + 1) * d)
+        # H.264 needs even sizes
+        self.w, self.h = max(2, (x2 - x1) // 2 * 2), max(2, (y2 - y1) // 2 * 2)
+        self.x, self.y = self.shot.phys_origin.x() + x1, self.shot.phys_origin.y() + y1
+        self.screen_x, self.screen_y = x1, y1
+        self.global_rect = local_rect.translated(self.shot.geo.topLeft())
+
+    def change_area(self, rect: QRect) -> None:
+        """A corner was dragged: the new area, in desktop points, kept on its screen."""
+        if self.state != READY:
+            return
+        geo = self.shot.geo
+        rect = rect.normalized().intersected(geo)
+        if rect.width() < MIN_SIDE or rect.height() < MIN_SIDE:
+            return
+        self._set_area(rect.translated(-geo.topLeft()))
+        self.frame.set_area(self.global_rect)
+        self.bar.size_label.setText(f"{self.w} × {self.h}")
+        self.bar.adjustSize()
+        self._place_bar()
+        self._place_corners()
+
+    def _place_corners(self) -> None:
+        outer = self.global_rect.adjusted(-4, -4, 4, 4)
+        for c in self.corners:
+            c.place(outer)
+            c.raise_()
+
+    def _hide_corners(self) -> None:
+        for c in self.corners:
+            c.close()
 
     def start(self) -> None:
         # first: a window shown over an app in full screen would otherwise go to another Space
         platform_mac.keep_in_every_space(self.frame)
         platform_mac.keep_in_every_space(self.bar)
         self.frame.show()
+        self._place_corners()
+        for c in self.corners:
+            platform_mac.keep_in_every_space(c)
+            c.show()
+            platform_mac.keep_in_every_space(c)
         self.bar.adjustSize()
         self._place_bar()
         self.bar.show()
@@ -237,6 +336,7 @@ class RecordSession(QObject):
         return ["-thread_queue_size", "512", "-f", "pulse", "-i", monitor] if monitor else None
 
     def begin(self) -> None:
+        self._hide_corners()               # the area is fixed from here on
         self.settings.record_mic = self.bar.mic.isChecked()
         self.settings.record_system_sound = self.bar.system.isChecked()
         fps = getattr(self.settings, "record_fps", 30)
@@ -365,6 +465,7 @@ class RecordSession(QObject):
     def _close(self) -> None:
         if self.loopback is not None:
             self.loopback.stop()
+        self._hide_corners()
         self._finish_tracking()
         self.frame.close()
         self.bar.close()
