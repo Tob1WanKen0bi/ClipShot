@@ -113,3 +113,19 @@ def refresh_autostart() -> None:
 
 def _enable_autostart() -> None:
     Settings().start_with_os = True              # ClipShot's own entry, with today's path
+
+
+def tick_folder_out_of_the_way(server_name: str) -> None:
+    """Builds of 11 November 2026 kept the recording bar's tick pictures in a temp folder
+    named like the socket that keeps ClipShot to one copy on macOS and Linux. With the folder
+    there, the socket couldn't be made, and every start opened another ClipShot. Removed only
+    if it holds nothing but those pictures."""
+    if sys.platform == "win32":                      # a named pipe there, not a file
+        return
+    from PySide6.QtCore import QDir
+    folder = Path(QDir.tempPath()) / server_name
+    try:
+        if folder.is_dir() and not folder.is_symlink() and                 all(p.name in ("check.png", "check@2x.png") for p in folder.iterdir()):
+            shutil.rmtree(folder)
+    except OSError:
+        pass

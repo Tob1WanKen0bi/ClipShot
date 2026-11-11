@@ -116,7 +116,8 @@ CHECK = '<path d="M5.5 12.5l4.2 4.2L18.5 7.5" stroke-width="3.2"/>'
 def check_mark_file() -> str:
     """A white tick for style sheets (QCheckBox::indicator:checked), which only take images
     from files: check.png and check@2x.png, which Qt uses on high-resolution screens."""
-    folder = Path(tempfile.gettempdir()) / f"clipshot-{getpass.getuser()}"
+    # not "clipshot-<user>": that is the name of the socket that keeps ClipShot to one copy
+    folder = Path(tempfile.gettempdir()) / f"clipshot-icons-{getpass.getuser()}"
     svg = _S.format(c="#ffffff", body=CHECK)
     try:
         folder.mkdir(exist_ok=True)

@@ -567,6 +567,7 @@ def main(argv: list[str] | None = None) -> int:
     migrate.from_screensnap()          # the first start after the rename from ScreenSnap
     migrate.captures_folder_to_clipshot()
     migrate.refresh_autostart()
+    migrate.tick_folder_out_of_the_way(SERVER_NAME)
     updates.clean_up()
     app = ClipShot(qapp)
     if args.after_update:
