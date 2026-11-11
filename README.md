@@ -123,13 +123,15 @@ Other controls:
 ### Videos
 
 Opening a recording shows a player instead of the drawing tools. Drag the bars at the ends of
-the timeline to trim, then **Export MP4…** or **Export GIF…**. For GIFs, pick the frame rate and
+the timeline to trim, and click **Crop…** to keep only part of the picture: drag the corners of
+the box on a still of the frame shown, or drag inside it to move it. Then **Export MP4…** or
+**Export GIF…**. For GIFs, pick the frame rate and
 width next to the buttons; GIFs get large quickly, so 800 px or less is a good start. The
 recording itself stays untouched, so you can export it again with different settings.
 `Ctrl+C` copies the video file, ready to paste into a chat, an email or Explorer.
 
 GIFs in your save folder open in the same player: play, drag along the timeline, step frame by
-frame, trim and export. You can't draw on them.
+frame, trim, crop and export. You can't draw on them.
 
 While recording, ClipShot notes which mouse buttons and keys you press, such as
 `Alt + Left Mouse`. Tick **Show mouse & keys** beside the trim buttons to show them on the video

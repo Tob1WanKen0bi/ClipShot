@@ -5,7 +5,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPointF, QProcess, QRectF, QSize, QSizeF, Qt, QUrl, Signal
+from PySide6.QtCore import QEvent, QPointF, QProcess, QRect, QRectF, QSize, QSizeF, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (QBoxLayout, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QLabel,
                                QMessageBox, QProgressDialog, QPushButton, QSizePolicy,
@@ -19,6 +19,7 @@ except ImportError:          # PySide6-Addons missing: export still works, no pr
     HAVE_PLAYER = False
 
 from .. import ffmpeg_setup, icons, inputs, media
+from .video_crop import CropDialog
 
 GIF_WIDTHS = [("Original size", 0), ("1280 px wide", 1280), ("960 px wide", 960),
               ("800 px wide", 800), ("640 px wide", 640), ("480 px wide", 480)]
@@ -185,6 +186,7 @@ class VideoPage(QWidget):
         self._primed = False
         self._span: tuple[float, float] | None = None     # frame on screen, in ms
         self.inputs_log: inputs.Log | None = None
+        self.crop: QRect | None = None          # the part of the picture exports keep
         self._overlay_dir: str | None = None
         self.setFocusPolicy(Qt.ClickFocus)       # a click here takes the keys from the tray
         lay = QVBoxLayout(self)
@@ -242,11 +244,16 @@ class VideoPage(QWidget):
         set_out.clicked.connect(self.set_out_here)
         reset = QPushButton("Reset trim")
         reset.clicked.connect(self._reset_trim)
-        for w in (set_in, set_out, reset):
+        self.crop_btn = QPushButton("Crop…")
+        self.crop_btn.setToolTip("Choose the part of the picture the exports keep")
+        self.crop_btn.clicked.connect(self.choose_crop)
+        self.crop_btn.setEnabled(self.player is not None)
+        for w in (set_in, set_out, reset, self.crop_btn):
             w.setFocusPolicy(Qt.NoFocus)      # keep Space / arrows / [ ] for the player
         row2.addWidget(set_in)
         row2.addWidget(set_out)
         row2.addWidget(reset)
+        row2.addWidget(self.crop_btn)
         settings = editor.settings
         self.show_inputs = QCheckBox("Show mouse && keys")
         self.show_inputs.setToolTip("Show the mouse buttons and keys pressed during this "
@@ -334,6 +341,7 @@ class VideoPage(QWidget):
     # ------------------------------------------------------------ loading
     def load(self, path: Path) -> None:
         self.path = path
+        self.crop = None
         self._primed = False
         self._span = None
         self.timeline.set_duration(0)
@@ -484,13 +492,33 @@ class VideoPage(QWidget):
             self.player.setPosition(ms)
 
     def _trimmed(self, a: int, b: int) -> None:
+        parts = []
         if self.timeline.duration and (a > 0 or b < self.timeline.duration):
-            self.trim_label.setText(f"Trimmed to {fmt(a, True)} – {fmt(b, True)}  "
-                                    f"({fmt(b - a, True)})")
+            parts.append(f"Trimmed to {fmt(a, True)} – {fmt(b, True)}  ({fmt(b - a, True)})")
+        if self.crop is not None:
+            parts.append(f"cropped to {self.crop.width()} × {self.crop.height()}")
+        if parts:
+            text = "  ·  ".join(parts)
+            self.trim_label.setText(text[0].upper() + text[1:])
         else:
             self.trim_label.setText("Space play/pause  ·  ← → one frame  ·  Shift+← → one second"
                                     "  ·  [ ] set start and end")
+        self.crop_btn.setText("Crop ✓…" if self.crop is not None else "Crop…")
         self._fit_controls()                   # the text's length decides if export fits beside
+
+    def choose_crop(self) -> None:
+        """On a still of the frame shown: the player can't have anything drawn over it."""
+        if self.player is None or self.path is None:
+            return
+        self.player.pause()
+        frame = self.screen.videoSink().videoFrame().toImage()
+        if frame.isNull():
+            return
+        dlg = CropDialog(frame, self.crop, self)
+        if dlg.exec():
+            self.crop = dlg.result_crop
+            self._trimmed(self.timeline.trim_in, self.timeline.trim_out)
+        dlg.deleteLater()                  # with its still of the frame, not kept by the page
 
     def _reset_trim(self) -> None:
         self.timeline.set_duration(self.timeline.duration)
@@ -521,15 +549,20 @@ class VideoPage(QWidget):
         start = tl.trim_in
         end = tl.trim_out if tl.duration else 24 * 3600 * 1000
         overlay = None
+        crop = self.crop.getRect() if self.crop is not None else None
         if self._inputs_on():
             self._overlay_dir = tempfile.mkdtemp(prefix="clipshot-")
-            overlay = self.inputs_log.write_overlay(Path(self._overlay_dir), start, end)
+            overlay = self.inputs_log.write_overlay(
+                Path(self._overlay_dir), start, end,
+                self.crop.size() if self.crop is not None else None)
         if kind == "gif":
             args = media.export_gif_args(ffmpeg, self.path, out, start, end,
                                          fps=self.gif_fps.currentData(),
-                                         width=self.gif_width.currentData(), overlay=overlay)
+                                         width=self.gif_width.currentData(), overlay=overlay,
+                                         crop=crop)
         else:
-            args = media.export_mp4_args(ffmpeg, self.path, out, start, end, overlay=overlay)
+            args = media.export_mp4_args(ffmpeg, self.path, out, start, end, overlay=overlay,
+                                         crop=crop)
         if self.player is not None:
             self.player.pause()
         self._run(args, out, end - start if tl.duration else 0)

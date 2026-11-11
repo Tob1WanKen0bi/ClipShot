@@ -326,15 +326,17 @@ class Log:
         i = bisect.bisect_right(self._starts, ms) - 1
         return self.segments[i][2] if i >= 0 and ms < self.segments[i][1] else ""
 
-    def write_overlay(self, folder: Path, start_ms: int, end_ms: int) -> tuple[Path, int] | None:
+    def write_overlay(self, folder: Path, start_ms: int, end_ms: int,
+                      video: QSize | None = None) -> tuple[Path, int] | None:
         """Pictures of the labels and a list saying when each shows, for ffmpeg to lay over
         an export of this part of the video: (list file, bottom margin), or None if nothing
-        was pressed in that part. A list file has no length limit, unlike a command line."""
+        was pressed in that part. A list file has no length limit, unlike a command line.
+        video: the exported picture's size when it is cropped, which the labels are sized for."""
         parts = [(max(a, start_ms) - start_ms, min(b, end_ms) - start_ms, text)
                  for a, b, text in self.segments if a < end_ms and b > start_ms]
         if not parts:
             return None
-        layouts = {text: badge_layout(text, self.video) for _a, _b, text in parts}
+        layouts = {text: badge_layout(text, video or self.video) for _a, _b, text in parts}
         margin = next(iter(layouts.values()))[2]
         # one canvas size for all: ffmpeg would otherwise scale the pictures to the first one's
         canvas = QSize(round(max(lay[1].width() for lay in layouts.values())) + 2,

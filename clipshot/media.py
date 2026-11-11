@@ -190,8 +190,15 @@ def _overlay_input(overlay: tuple[Path, int] | None) -> list[str]:
     return ["-f", "concat", "-i", str(overlay[0])] if overlay else []
 
 
-def _overlay_filter(overlay: tuple[Path, int]) -> str:
-    return f"[0:v][1:v]overlay=(W-w)/2:H-h-{overlay[1]}"
+def _crop_filter(crop: tuple[int, int, int, int] | None) -> str:
+    """crop is (x, y, width, height) in the video's pixels, the sizes even."""
+    return f"crop={crop[2]}:{crop[3]}:{crop[0]}:{crop[1]}" if crop else ""
+
+
+def _overlay_filter(overlay: tuple[Path, int], crop: tuple[int, int, int, int] | None = None) -> str:
+    """The labels go over the cropped picture, at its bottom."""
+    video = f"[0:v]{_crop_filter(crop)}[c];[c]" if crop else "[0:v]"
+    return f"{video}[1:v]overlay=(W-w)/2:H-h-{overlay[1]}"
 
 
 def _overlay_end(start_ms: int, end_ms: int, overlay: tuple[Path, int] | None) -> list[str]:
@@ -201,15 +208,17 @@ def _overlay_end(start_ms: int, end_ms: int, overlay: tuple[Path, int] | None) -
 
 
 def export_mp4_args(ffmpeg: str, src: Path, out: Path, start_ms: int, end_ms: int,
-                    width: int = 0, overlay: tuple[Path, int] | None = None) -> list[str]:
+                    width: int = 0, overlay: tuple[Path, int] | None = None,
+                    crop: tuple[int, int, int, int] | None = None) -> list[str]:
     scale = f"scale={width}:-2:flags=lanczos" if width else ""
-    if not scale and src.suffix.lower() == ".gif":
+    if not scale and not crop and src.suffix.lower() == ".gif":
         scale = "crop=trunc(iw/2)*2:trunc(ih/2)*2"      # H.264 needs even sizes; GIFs may not be
     if overlay:
-        chain = ",".join(filter(None, [_overlay_filter(overlay), scale]))
+        chain = ",".join(filter(None, [_overlay_filter(overlay, crop), scale]))
         vf = ["-filter_complex", chain + "[v]", "-map", "[v]", "-map", "0:a?"]
     else:
-        vf = ["-vf", scale] if scale else []
+        chain = ",".join(filter(None, [_crop_filter(crop), scale]))
+        vf = ["-vf", chain] if chain else []
     return ([ffmpeg, "-hide_banner", "-loglevel", "error", "-y"] + _trim(start_ms, end_ms)
             + ["-i", str(src)] + _overlay_input(overlay) + vf + _overlay_end(start_ms, end_ms, overlay)
             + ["-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p",
@@ -219,12 +228,15 @@ def export_mp4_args(ffmpeg: str, src: Path, out: Path, start_ms: int, end_ms: in
 
 def export_gif_args(ffmpeg: str, src: Path, out: Path, start_ms: int, end_ms: int,
                     fps: int = 15, width: int = 0,
-                    overlay: tuple[Path, int] | None = None) -> list[str]:
+                    overlay: tuple[Path, int] | None = None,
+                    crop: tuple[int, int, int, int] | None = None) -> list[str]:
     scale = f",scale={width}:-1:flags=lanczos" if width else ""
     graph = (f"fps={fps}{scale},split[a][b];[a]palettegen=stats_mode=diff[p];"
              "[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle")
-    filters = (["-filter_complex", f"{_overlay_filter(overlay)},{graph}"] if overlay
-               else ["-vf", graph])
+    if overlay:
+        filters = ["-filter_complex", f"{_overlay_filter(overlay, crop)},{graph}"]
+    else:
+        filters = ["-vf", f"{_crop_filter(crop)},{graph}" if crop else graph]
     return ([ffmpeg, "-hide_banner", "-loglevel", "error", "-y"] + _trim(start_ms, end_ms)
             + ["-i", str(src)] + _overlay_input(overlay) + filters
             + _overlay_end(start_ms, end_ms, overlay) + ["-loop", "0",
