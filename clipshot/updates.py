@@ -185,6 +185,8 @@ class Checker(QObject):
 
 # ------------------------------------------------------------ installing
 def install_windows(new: Path, exe: Path, sha256: str) -> None:
+    if not re.fullmatch(r"[0-9a-f]{64}", sha256):
+        raise ValueError("The update's checksum is missing.")
     old = exe.with_name(exe.name + ".old")
     if not writable(exe.parent):
         _install_windows_as_admin(new, exe, old, sha256)
@@ -198,15 +200,27 @@ def install_windows(new: Path, exe: Path, sha256: str) -> None:
         raise
 
 
-def _install_windows_as_admin(new: Path, exe: Path, old: Path, sha256: str) -> None:
+def admin_script(new: Path, exe: Path, old: Path, sha256: str) -> str:
+    """What runs with admin rights. The download sits in the user's temp folder, which any
+    program of theirs can change. So it is copied into the program's folder first, which only
+    admins can change, and that copy is checked before it takes the old exe's place."""
     q = lambda p: "'" + str(p).replace("'", "''") + "'"           # noqa: E731
-    script = (
+    staged = exe.with_name(exe.name + ".new")
+    return (
         "$ErrorActionPreference = 'Stop'\n"
-        f"$exe = {q(exe)}; $old = {q(old)}; $new = {q(new)}\n"
+        f"$exe = {q(exe)}; $old = {q(old)}; $new = {q(new)}; $staged = {q(staged)}\n"
+        "Copy-Item -LiteralPath $new -Destination $staged -Force\n"
+        "$hash = (Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash.ToLower()\n"
+        f"if ($hash -ne '{sha256}') {{ Remove-Item -LiteralPath $staged -Force; "
+        "throw 'The download changed after it was checked.' }\n"
         "if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force }\n"
         "Rename-Item -LiteralPath $exe -NewName (Split-Path $old -Leaf)\n"
-        "try { Copy-Item -LiteralPath $new -Destination $exe -Force }\n"
+        "try { Rename-Item -LiteralPath $staged -NewName (Split-Path $exe -Leaf) }\n"
         "catch { Rename-Item -LiteralPath $old -NewName (Split-Path $exe -Leaf); throw }\n")
+
+
+def _install_windows_as_admin(new: Path, exe: Path, old: Path, sha256: str) -> None:
+    script = admin_script(new, exe, old, sha256)
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
     outer = ("Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList "
              f"'-NoProfile','-NonInteractive','-EncodedCommand','{encoded}'")

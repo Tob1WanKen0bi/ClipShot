@@ -218,6 +218,7 @@ class RecordSession(QObject):
         self.tracker: inputs.Tracker | None = None
         self._launched = self._stopped = 0.0
         self._first_frame: float | None = None
+        self._ffmpeg_pid = 0
         self.mics = media.list_microphones(ffmpeg)
         self.loopback: system_sound.Loopback | None = None
         self.frame = _Frame(self.global_rect)
@@ -325,7 +326,9 @@ class RecordSession(QObject):
         if not self.bar.system.isChecked():
             return None
         if media.IS_WIN:
-            self.loopback = system_sound.Loopback(lambda: self._first_frame)
+            self.loopback = system_sound.Loopback(
+                lambda: self._first_frame,
+                lambda: self._ffmpeg_pid)       # read from the sound's own thread
             if not self.loopback.start():
                 print(f"system sound: {self.loopback.error}", flush=True)
                 self.loopback.stop()
@@ -362,6 +365,7 @@ class RecordSession(QObject):
         if not self.proc.waitForStarted(5000):
             self._fail("Could not start ffmpeg.")
             return
+        self._ffmpeg_pid = self.proc.processId()
         self.state = RECORDING
         self.frame.set_recording(True)
         self.bar.set_recording()

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import os
 import sys
 import time
 import traceback
@@ -22,7 +23,21 @@ from .scrolling import ScrollCapture
 from .settings import Settings
 from .settings_dialog import SettingsDialog
 
-SERVER_NAME = f"clipshot-{getpass.getuser()}"
+OLD_SERVER_NAME = f"clipshot-{getpass.getuser()}"
+
+
+def _server_name() -> str:
+    """The socket (a named pipe on Windows) that keeps ClipShot to one copy. On Linux it goes
+    in the user's own runtime folder, which only they can open: in the /tmp everyone shares,
+    another user could take the name first and receive what a second start sends."""
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    if sys.platform.startswith("linux") and runtime and os.path.isdir(runtime) \
+            and os.access(runtime, os.W_OK):
+        return os.path.join(runtime, "clipshot")
+    return OLD_SERVER_NAME
+
+
+SERVER_NAME = _server_name()
 HOTKEY_CAPTURE, HOTKEY_SCROLL, HOTKEY_VIDEO, HOTKEY_PREVIOUS = 1, 2, 3, 4
 
 
@@ -53,6 +68,7 @@ class ClipShot(QObject):
         self.register_hotkeys()
 
         self.server = QLocalServer(self)
+        self.server.setSocketOptions(QLocalServer.UserAccessOption)   # this user's programs only
         QLocalServer.removeServer(SERVER_NAME)
         self.server.listen(SERVER_NAME)
         self.server.newConnection.connect(self._on_ipc)
@@ -567,7 +583,7 @@ def main(argv: list[str] | None = None) -> int:
     migrate.from_screensnap()          # the first start after the rename from ScreenSnap
     migrate.captures_folder_to_clipshot()
     migrate.refresh_autostart()
-    migrate.tick_folder_out_of_the_way(SERVER_NAME)
+    migrate.tick_folder_out_of_the_way(OLD_SERVER_NAME)
     updates.clean_up()
     app = ClipShot(qapp)
     if args.after_update:

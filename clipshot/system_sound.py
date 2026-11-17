@@ -15,6 +15,7 @@ from __future__ import annotations
 import ctypes
 import shutil
 import socket
+import struct
 import subprocess
 import threading
 import time
@@ -62,6 +63,70 @@ def linux_monitor() -> str | None:
 
 
 # ------------------------------------------------------------ Windows: WASAPI loopback
+def _tcp_owner(local_port: int, remote_port: int) -> int | None:
+    """The process id behind a connection on this computer, from Windows' table of them."""
+    iphlpapi = ctypes.WinDLL("iphlpapi")
+    size = ctypes.c_ulong(0)
+    for _ in range(3):                          # the table may grow between the two calls
+        buf = ctypes.create_string_buffer(size.value or 1)
+        # AF_INET, TCP_TABLE_OWNER_PID_ALL
+        if iphlpapi.GetExtendedTcpTable(buf, byref(size), False, 2, 5, 0) == 0:
+            break
+    else:
+        return None
+    count = int.from_bytes(buf.raw[:4], "little")
+    for i in range(count):
+        _state, _laddr, lport, _raddr, rport, pid = struct.unpack_from("<6I", buf.raw, 4 + i * 24)
+        if socket.ntohs(lport & 0xFFFF) == local_port and socket.ntohs(rport & 0xFFFF) == remote_port:
+            return pid
+    return None
+
+
+class _ProcessEntry(ctypes.Structure):
+    _fields_ = [("dwSize", ctypes.c_uint32), ("cntUsage", ctypes.c_uint32),
+                ("th32ProcessID", ctypes.c_uint32), ("th32DefaultHeapID", ctypes.c_size_t),
+                ("th32ModuleID", ctypes.c_uint32), ("cntThreads", ctypes.c_uint32),
+                ("th32ParentProcessID", ctypes.c_uint32), ("pcPriClassBase", ctypes.c_long),
+                ("dwFlags", ctypes.c_uint32), ("szExeFile", ctypes.c_wchar * 260)]
+
+
+def _parents() -> dict[int, int]:
+    """Every running process's parent, by process id."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = [ctypes.c_void_p, c_void_p]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    snap = kernel32.CreateToolhelp32Snapshot(0x2, 0)              # TH32CS_SNAPPROCESS
+    if not snap or snap == ctypes.c_void_p(-1).value:
+        return {}
+    out = {}
+    entry = _ProcessEntry()
+    entry.dwSize = ctypes.sizeof(_ProcessEntry)
+    try:
+        more = kernel32.Process32FirstW(snap, byref(entry))
+        while more:
+            out[entry.th32ProcessID] = entry.th32ParentProcessID
+            more = kernel32.Process32NextW(snap, byref(entry))
+    finally:
+        kernel32.CloseHandle(snap)
+    return out
+
+
+def _started_by(pid: int, ancestor: int) -> bool:
+    """pid is ancestor, or a child or grandchild of it: an ffmpeg started through a launcher
+    (the "shims" of Scoop or Chocolatey) runs as a child of what ClipShot started."""
+    if pid == ancestor:
+        return True
+    parents = _parents()
+    for _ in range(3):
+        pid = parents.get(pid, 0)
+        if pid == ancestor:
+            return True
+        if not pid:
+            break
+    return False
+
+
 def _guid(text: str):
     return (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID(text).bytes_le)
 
@@ -144,10 +209,12 @@ def _sample_format(fmt: int) -> tuple[str, int, int, int]:
 class Loopback:
     """Windows' default output, sent to ffmpeg as raw samples over 127.0.0.1:`port`.
     video_start() gives the wall-clock time of the recording's first frame once ffmpeg has
-    told it (RecordSession reads it from ffmpeg's log)."""
+    told it (RecordSession reads it from ffmpeg's log). Any program can connect to a port on
+    127.0.0.1, so with ffmpeg_pid the sound only goes to that process: others are turned away."""
 
-    def __init__(self, video_start=None) -> None:
+    def __init__(self, video_start=None, ffmpeg_pid=None) -> None:
         self.video_start = video_start
+        self.ffmpeg_pid = ffmpeg_pid     # () -> the process id of the ffmpeg that may connect
         self.lead = 0.0                  # seconds of silence before the first sound
         self.error: str | None = None
         self.format: tuple[str, int, int, int] | None = None
@@ -206,7 +273,7 @@ class Loopback:
             capture = _Com(ptr.value)
             self.format = fmt_info
             self._ready.set()
-            conn, _addr = self._server.accept()      # ffmpeg, once it opens this input
+            conn = self._accept_ffmpeg()             # once it opens this input
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             _check(client.call(10), "Starting the sound stream")
             began, began_perf = time.time(), time.perf_counter()
@@ -224,6 +291,25 @@ class Loopback:
             if conn is not None:
                 conn.close()
             self.stop()
+
+    def _accept_ffmpeg(self) -> socket.socket:
+        deadline = time.time() + 15
+        while True:
+            self._server.settimeout(max(0.1, deadline - time.time()))
+            conn, addr = self._server.accept()          # socket.timeout once it's too late
+            if self.ffmpeg_pid is None:
+                return conn
+            wanted = None
+            while not wanted and time.time() < deadline and not self._stop.is_set():
+                wanted = self.ffmpeg_pid()                # known once ffmpeg has started
+                if not wanted:
+                    time.sleep(0.01)
+            owner = _tcp_owner(addr[1], self.port)
+            if wanted and owner and _started_by(owner, wanted):
+                return conn
+            conn.close()                                  # someone else: they get nothing
+            if self._stop.is_set():
+                raise OSError("stopped")
 
     def _lead(self, began: float) -> float:
         """How long after the first frame the sound began. Windows keeps a second of sound

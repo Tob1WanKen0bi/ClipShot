@@ -7,7 +7,7 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QRectF, Qt
+from PySide6.QtCore import QByteArray, QRectF, QStandardPaths, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QLinearGradient, QPainter, \
     QPainterPath, QPen, QPixmap, QPalette
 from PySide6.QtSvg import QSvgRenderer
@@ -116,11 +116,14 @@ CHECK = '<path d="M5.5 12.5l4.2 4.2L18.5 7.5" stroke-width="3.2"/>'
 def check_mark_file() -> str:
     """A white tick for style sheets (QCheckBox::indicator:checked), which only take images
     from files: check.png and check@2x.png, which Qt uses on high-resolution screens."""
-    # not "clipshot-<user>": that is the name of the socket that keeps ClipShot to one copy
-    folder = Path(tempfile.gettempdir()) / f"clipshot-icons-{getpass.getuser()}"
+    # ClipShot's own cache, not /tmp: on Linux everyone shares that, and another user could
+    # put a folder or a link there first
+    cache = QStandardPaths.writableLocation(QStandardPaths.CacheLocation)
+    folder = Path(cache) / "icons" if cache else \
+        Path(tempfile.gettempdir()) / f"clipshot-icons-{getpass.getuser()}"
     svg = _S.format(c="#ffffff", body=CHECK)
     try:
-        folder.mkdir(exist_ok=True)
+        folder.mkdir(parents=True, exist_ok=True)
         for name, size in (("check.png", 14), ("check@2x.png", 28)):
             img = QImage(size, size, QImage.Format_ARGB32_Premultiplied)
             img.fill(Qt.transparent)
