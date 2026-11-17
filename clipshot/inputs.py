@@ -27,6 +27,7 @@ IS_WIN = sys.platform == "win32"
 POLL_SECONDS = 1 / 60
 MIN_SHOW_MS = 600        # a click lasts a tenth of a second: too short to read on a video
 STOP_TAIL_MS = 500       # what stopped the recording (a click on Stop, a hotkey) isn't content
+DRAG_PX = 5              # a button held outside the area has moved this far: a drag (Windows: 4)
 LEFT, MIDDLE, RIGHT = "Left Mouse", "Middle Mouse", "Right Mouse"
 MOUSE = (LEFT, MIDDLE, RIGHT)
 MODIFIERS = ("Ctrl", "Alt", "AltGr", "Option", "Shift", "Win", "Meta", "Cmd")
@@ -201,8 +202,10 @@ def _reader() -> _WinReader | _MacReader | _X11Reader:
 
 class Tracker(threading.Thread):
     """Notes every change in what is held, stamped with the wall clock (as ffmpeg stamps the
-    frames). Mouse buttons pressed outside the recorded area don't count: nothing on the video
-    would explain them."""
+    frames). A click outside the recorded area doesn't count, since nothing on the video would
+    explain it (the Stop button, another window). A button pressed outside starts to count once
+    it drags or the pointer comes into the area: grabbing a window by its title bar above the
+    area and moving it moves what's recorded."""
 
     def __init__(self, area: tuple[int, int, int, int]) -> None:
         super().__init__(daemon=True, name="inputs")
@@ -225,12 +228,19 @@ class Tracker(threading.Thread):
         reader.read()           # clears the "pressed since the last look" from before recording
         x, y, w, h = self.area
         held: list[str] = []
-        ignored: set[str] = set()
+        down: set[str] = set()
+        outside: dict[str, tuple[int, int]] = {}    # pressed outside the area, and where
         while not self._done.is_set():
             buttons, keys, (cx, cy) = reader.read()
             inside = x <= cx < x + w and y <= cy < y + h
-            ignored = {b for b in buttons if b in ignored or (b not in held and not inside)}
-            now = keys | (buttons - ignored)
+            for b, (px, py) in list(outside.items()):
+                if b not in buttons or inside or max(abs(cx - px), abs(cy - py)) > DRAG_PX:
+                    del outside[b]      # let go, or a drag: from now on it counts while held
+            for b in buttons - down:
+                if not inside:
+                    outside[b] = (cx, cy)
+            down = buttons
+            now = keys | (buttons - set(outside))
             if now != set(held):
                 held = [k for k in held if k in now] + sorted(now.difference(held))
                 self.events.append((time.time(), held))
