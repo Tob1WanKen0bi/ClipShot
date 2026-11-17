@@ -614,6 +614,9 @@ def shot_video(ed: EditorWindow, video_path: Path, frame: QImage) -> None:
     v.time.setText("00:05 / 00:14")
     v.show_inputs.show()
     v.show_inputs.setChecked(True)
+    v.gif_quality.setCurrentIndex(v.gif_quality.findData("good"))
+    v.gif_sizer.cancel()                   # the demo video isn't loaded: show a plausible size
+    v.gif_size.setText("Size: 2.4 MB")
     ed.path_label.setText(f"{SHOWN_FOLDER}\\{video_path.name}")
     ed.resize(*EDITOR_SIZE)
     settle(0.3)

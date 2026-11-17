@@ -305,6 +305,14 @@ class Settings:
         self._set("video/gif_width", int(value))
 
     @property
+    def gif_quality(self) -> str:
+        return self._get("video/gif_quality", "best")
+
+    @gif_quality.setter
+    def gif_quality(self, value: str) -> None:
+        self._set("video/gif_quality", value)
+
+    @property
     def show_inputs(self) -> bool:
         """Show the mouse buttons and keys on a video that has them, and in its exports."""
         return self._get("video/show_inputs", False, bool)

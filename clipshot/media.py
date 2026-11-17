@@ -226,13 +226,23 @@ def export_mp4_args(ffmpeg: str, src: Path, out: Path, start_ms: int, end_ms: in
                "-progress", "pipe:1", "-nostats", str(out)])
 
 
+# GIF quality: (colours, dithering). Fewer colours make much smaller files, and dithering's
+# fine dot pattern costs size too. Screenshots of apps keep sharp text even at 32 colours;
+# only gentle shades run together. Measured on a scrolling 8 s clip, 800 px, 15 fps:
+# best 8.9 MB, good 6.8, small 4.3, smallest 3.6.
+GIF_QUALITY = {"best": (256, "bayer:bayer_scale=5"), "good": (128, "none"),
+               "small": (64, "none"), "smallest": (32, "none")}
+
+
 def export_gif_args(ffmpeg: str, src: Path, out: Path, start_ms: int, end_ms: int,
                     fps: int = 15, width: int = 0,
                     overlay: tuple[Path, int] | None = None,
-                    crop: tuple[int, int, int, int] | None = None) -> list[str]:
+                    crop: tuple[int, int, int, int] | None = None,
+                    quality: str = "best") -> list[str]:
     scale = f",scale={width}:-1:flags=lanczos" if width else ""
-    graph = (f"fps={fps}{scale},split[a][b];[a]palettegen=stats_mode=diff[p];"
-             "[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle")
+    colours, dither = GIF_QUALITY.get(quality, GIF_QUALITY["best"])
+    graph = (f"fps={fps}{scale},split[a][b];[a]palettegen=max_colors={colours}:stats_mode=diff[p];"
+             f"[b][p]paletteuse=dither={dither}:diff_mode=rectangle")
     if overlay:
         filters = ["-filter_complex", f"{_overlay_filter(overlay, crop)},{graph}"]
     else:

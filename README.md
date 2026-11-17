@@ -125,9 +125,13 @@ Other controls:
 Opening a recording shows a player instead of the drawing tools. Drag the bars at the ends of
 the timeline to trim, and click **Crop…** to keep only part of the picture: drag the corners of
 the box on a still of the frame shown, or drag inside it to move it. Then **Export MP4…** or
-**Export GIF…**. For GIFs, pick the frame rate and
-width next to the buttons; GIFs get large quickly, so 800 px or less is a good start. The
-recording itself stays untouched, so you can export it again with different settings.
+**Export GIF…**. For GIFs, pick the frame rate, the width and the quality next to the buttons;
+GIFs get large quickly, so 800 px or less is a good start. **Good quality**, **Small file** and
+**Smallest file** use fewer colours and make much smaller GIFs (about 25, 50 and 60 % smaller);
+text in screenshots of apps stays sharp even with the smallest. Beside them, ClipShot shows how
+big the GIF will be, worked out in the background: exact for up to 12 seconds, when **Export
+GIF…** then saves that GIF straight away, and estimated from three short pieces for longer
+parts. The recording itself stays untouched, so you can export it again with different settings.
 `Ctrl+C` copies the video file, ready to paste into a chat, an email or Explorer.
 
 GIFs in your save folder open in the same player: play, drag along the timeline, step frame by

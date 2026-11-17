@@ -19,11 +19,14 @@ except ImportError:          # PySide6-Addons missing: export still works, no pr
     HAVE_PLAYER = False
 
 from .. import ffmpeg_setup, icons, inputs, media
+from .gif_size import GifSizer, size_text
 from .video_crop import CropDialog
 
 GIF_WIDTHS = [("Original size", 0), ("1280 px wide", 1280), ("960 px wide", 960),
               ("800 px wide", 800), ("640 px wide", 640), ("480 px wide", 480)]
 GIF_FPS = [10, 15, 20, 25]
+GIF_QUALITIES = [("Best quality", "best"), ("Good quality", "good"), ("Small file", "small"),
+                 ("Smallest file", "smallest")]
 
 
 def fmt(ms: int, tenths: bool = False) -> str:
@@ -187,6 +190,7 @@ class VideoPage(QWidget):
         self._span: tuple[float, float] | None = None     # frame on screen, in ms
         self.inputs_log: inputs.Log | None = None
         self.crop: QRect | None = None          # the part of the picture exports keep
+        self._size_ffmpeg: str | None = None    # looked up once per video, not per trim step
         self._overlay_dir: str | None = None
         self.setFocusPolicy(Qt.ClickFocus)       # a click here takes the keys from the tray
         lay = QVBoxLayout(self)
@@ -281,6 +285,25 @@ class VideoPage(QWidget):
         self.gif_width.currentIndexChanged.connect(
             lambda _i: setattr(settings, "gif_width", self.gif_width.currentData()))
         self.gif_width.setToolTip("GIFs get big quickly; a smaller width keeps them light")
+        self.gif_quality = QComboBox()
+        for label, q in GIF_QUALITIES:
+            self.gif_quality.addItem(label, q)
+        self.gif_quality.setCurrentIndex(
+            max(0, self.gif_quality.findData(getattr(settings, "gif_quality", "best"))))
+        self.gif_quality.currentIndexChanged.connect(
+            lambda _i: setattr(settings, "gif_quality", self.gif_quality.currentData()))
+        self.gif_quality.setToolTip("Fewer colours make much smaller GIFs. Text in screenshots of "
+                                    "apps stays sharp even with the smallest file;\nonly gentle "
+                                    "shades and photos lose detail")
+        self.gif_size = QLabel()
+        self.gif_size.setStyleSheet("color:gray;")
+        self.gif_size.setToolTip("How big the GIF will be with these settings. Up to 12 seconds "
+                                 "it is exact, and Export GIF… saves that GIF straight away;\n"
+                                 "for longer parts it is estimated from three short pieces.")
+        self.gif_sizer = GifSizer(self._gif_part_args, self)
+        self.gif_sizer.sized.connect(self._show_gif_size)
+        for box in (self.gif_fps, self.gif_width, self.gif_quality):
+            box.currentIndexChanged.connect(self._refresh_gif_size)
         self.mp4_btn = QPushButton("Export MP4…")
         self.gif_btn = QPushButton("Export GIF…")
         self.mp4_btn.clicked.connect(lambda: self.export("mp4"))
@@ -289,6 +312,8 @@ class VideoPage(QWidget):
         row3.addWidget(QLabel("GIF:"))
         row3.addWidget(self.gif_fps)
         row3.addWidget(self.gif_width)
+        row3.addWidget(self.gif_quality)
+        row3.addWidget(self.gif_size)
         row3.addSpacing(12)
         row3.addWidget(self.mp4_btn)
         row3.addWidget(self.gif_btn)
@@ -342,6 +367,7 @@ class VideoPage(QWidget):
     def load(self, path: Path) -> None:
         self.path = path
         self.crop = None
+        self._size_ffmpeg = None
         self._primed = False
         self._span = None
         self.timeline.set_duration(0)
@@ -354,6 +380,8 @@ class VideoPage(QWidget):
 
     def unload(self) -> None:
         """Release the file (Windows keeps it locked while the player has it open)."""
+        self.gif_sizer.cancel()
+        self.gif_size.clear()
         if self.player is not None:
             self.player.stop()
             self.player.setSource(QUrl())
@@ -404,6 +432,7 @@ class VideoPage(QWidget):
     def _show_inputs_toggled(self, on: bool) -> None:
         self.editor.settings.show_inputs = on
         self._refresh_badge()
+        self._refresh_gif_size()               # the labels are part of the GIF
 
     def step(self, frames: int = 0, ms: int = 0) -> None:
         """Pause and move by whole frames (arrow keys) or by milliseconds (Shift+arrows)."""
@@ -504,6 +533,7 @@ class VideoPage(QWidget):
             self.trim_label.setText("Space play/pause  ·  ← → one frame  ·  Shift+← → one second"
                                     "  ·  [ ] set start and end")
         self.crop_btn.setText("Crop ✓…" if self.crop is not None else "Crop…")
+        self._refresh_gif_size()
         self._fit_controls()                   # the text's length decides if export fits beside
 
     def choose_crop(self) -> None:
@@ -556,16 +586,71 @@ class VideoPage(QWidget):
                 Path(self._overlay_dir), start, end,
                 self.crop.size() if self.crop is not None else None)
         if kind == "gif":
-            args = media.export_gif_args(ffmpeg, self.path, out, start, end,
-                                         fps=self.gif_fps.currentData(),
-                                         width=self.gif_width.currentData(), overlay=overlay,
-                                         crop=crop)
+            if self._overlay_dir is not None:          # the GIF makes its own labels below
+                shutil.rmtree(self._overlay_dir, ignore_errors=True)
+                self._overlay_dir = None
+            ready = self.gif_sizer.file_for(self._gif_key())
+            if ready is not None:              # the size shown was this very GIF: save it
+                try:
+                    shutil.copyfile(ready, out)
+                except OSError as err:
+                    QMessageBox.warning(self, "ClipShot", f"Export failed:\n\n{err}")
+                    return
+                self.exported.emit(out)
+                return
+            self._overlay_dir = tempfile.mkdtemp(prefix="clipshot-")
+            args = self._gif_part_args(out, start, end, Path(self._overlay_dir), ffmpeg)
         else:
             args = media.export_mp4_args(ffmpeg, self.path, out, start, end, overlay=overlay,
                                          crop=crop)
         if self.player is not None:
             self.player.pause()
         self._run(args, out, end - start if tl.duration else 0)
+
+    # ------------------------------------------------------------ GIF size
+    def _gif_part_args(self, out: Path, start: int, end: int, folder: Path,
+                       ffmpeg: str | None = None) -> list[str]:
+        """The GIF export's command line for this part; the size estimate runs the same one."""
+        ffmpeg = ffmpeg or self._size_ffmpeg or media.find_ffmpeg(self.editor.settings.ffmpeg_path)
+        if not ffmpeg:
+            raise ValueError("no ffmpeg")
+        overlay = None
+        if self._inputs_on():
+            overlay = self.inputs_log.write_overlay(
+                folder, start, end, self.crop.size() if self.crop is not None else None)
+        return media.export_gif_args(ffmpeg, self.path, out, start, end,
+                                     fps=self.gif_fps.currentData(),
+                                     width=self.gif_width.currentData(), overlay=overlay,
+                                     crop=self.crop.getRect() if self.crop is not None else None,
+                                     quality=self.gif_quality.currentData())
+
+    def _gif_key(self) -> tuple:
+        """Everything that makes one GIF export different from another."""
+        tl = self.timeline
+        return (str(self.path), tl.trim_in, tl.trim_out, self.gif_fps.currentData(),
+                self.gif_width.currentData(), self.gif_quality.currentData(),
+                self.crop.getRect() if self.crop is not None else None, self._inputs_on())
+
+    def _refresh_gif_size(self, *_args) -> None:
+        if not hasattr(self, "gif_sizer"):
+            return                             # still being built
+        tl = self.timeline
+        if self._size_ffmpeg is None and self.path is not None:
+            self._size_ffmpeg = media.find_ffmpeg(self.editor.settings.ffmpeg_path) or ""
+        if self.path is None or not tl.duration or not self._size_ffmpeg:
+            self.gif_sizer.cancel()
+            self.gif_size.clear()
+            return
+        if not self.gif_sizer.file_for(self._gif_key()):
+            self.gif_size.setText("Size: working it out…")
+        self.gif_sizer.request(self._gif_key(), tl.trim_in, tl.trim_out)
+
+    def _show_gif_size(self, size, exact: bool) -> None:
+        if size is None:
+            self.gif_size.clear()
+        else:
+            self.gif_size.setText(f"Size: {'' if exact else 'about '}{size_text(size)}")
+        self._fit_controls()
 
     def _run(self, args: list[str], out: Path, length_ms: int) -> None:
         dlg = QProgressDialog(f"Exporting {out.name}…", "Cancel", 0, 1000, self)
