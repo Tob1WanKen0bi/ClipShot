@@ -30,7 +30,8 @@ call tools\setup_venv.bat || (pause & exit /b 1)
 .venv\Scripts\python.exe tools\make_icon.py
 rem the licences go inside the program too, where the About box shows them
 .venv\Scripts\python.exe tools\copy_licenses.py --bundle build\licenses >nul || (echo Gathering the licences failed. & exit /b 1)
-.venv\Scripts\pyinstaller.exe --noconfirm --windowed %MODE% --name ClipShot ^
+rem run PyInstaller through python.exe: pyinstaller.exe keeps the folder it was installed in and fails once the project folder is renamed
+.venv\Scripts\python.exe -m PyInstaller --noconfirm --windowed %MODE% --name ClipShot ^
     --icon assets\clipshot.ico --add-data "build\licenses;licenses" ^
     --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.Qt3DCore ^
     --exclude-module PySide6.QtQuick --exclude-module PySide6.QtQml ^
