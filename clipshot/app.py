@@ -14,8 +14,8 @@ from PySide6.QtGui import QAction, QImage
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QMenuBar, QMessageBox, QSystemTrayIcon
 
-from . import (about, document, ffmpeg_setup, icons, media, migrate, platform_mac, platform_win, theme,
-               updates)
+from . import (about, document, ffmpeg_setup, icons, media, migrate, platform_mac, platform_win,
+               platform_x11, theme, updates)
 from .capture import CaptureSession, Countdown, capture_area, is_wayland
 from .editor import EditorWindow
 from .recorder import RecordSession
@@ -56,6 +56,7 @@ class ClipShot(QObject):
         self._countdown: Countdown | None = None
         self._hotkeys = None
         self._editor_hidden = False
+        self._editor_place = None     # X11: (workspace, really minimised) of the hidden editor
         self._update_checker = None
 
         self._build_tray()
@@ -244,9 +245,13 @@ class ClipShot(QObject):
         return ed, True
 
     def _present(self, ed: EditorWindow) -> None:
+        place, self._editor_place = self._editor_place, None
         self._editor_hidden = False
-        if ed.isMinimized():
-            ed.showNormal()
+        if place is not None and place[0] == platform_x11.ALL_WORKSPACES:
+            platform_x11.ask_for_workspace(int(ed.winId()), place[0])
+        # else it comes to the workspace the capture was made on
+        if ed.isMinimized() and (place is None or place[1]):
+            ed.showNormal()      # (on X11 Qt says minimised for another workspace too)
         ed.show()
         ed.raise_()
         ed.activateWindow()
@@ -357,8 +362,13 @@ class ClipShot(QObject):
                                     "choose \"Plasma (X11)\" on the login screen.")
             return
         ed = self.editor
-        self._editor_hidden = ed is not None and ed.isVisible() and not ed.isMinimized()
+        # On X11 the window manager puts an app's capture windows on the workspace of its main
+        # window, so the editor goes out of the way even if Qt says it's minimised: it says so
+        # for an editor on another workspace, too.
+        x11 = platform_x11.active()
+        self._editor_hidden = ed is not None and ed.isVisible() and (x11 or not ed.isMinimized())
         if self._editor_hidden:
+            self._editor_place = platform_x11.workspace(int(ed.winId())) if x11 else None
             ed.hide()
         # give the window manager a moment to remove our window from the screen
         QTimer.singleShot(250 if self._editor_hidden else 30, lambda: self._begin(mode))
@@ -426,9 +436,25 @@ class ClipShot(QObject):
         self._begin(mode, delayed=True)
 
     def _restore_editor(self) -> None:
+        """The editor back as it was, after a capture that doesn't open in it."""
+        place, self._editor_place = self._editor_place, None
         if self._editor_hidden and self.editor is not None:
             self._editor_hidden = False
-            self.editor.show()
+            ed = self.editor
+            if place is None:
+                ed.show()
+            else:                                  # X11: on its own workspace again
+                desk, minimized = place
+                platform_x11.ask_for_workspace(int(ed.winId()), desk)
+                # Asking for the focus over there, it would take you along (KWin does). Qt
+                # reads this when showing; WA_ShowWithoutActivating only sets it once.
+                elsewhere = desk not in (platform_x11.ALL_WORKSPACES, platform_x11.current_workspace())
+                ed.windowHandle().setProperty("_q_showWithoutActivating", elsewhere)
+                if minimized:
+                    ed.showMinimized()
+                else:
+                    ed.show()
+                ed.windowHandle().setProperty("_q_showWithoutActivating", False)
         self._editor_hidden = False
 
     def _on_cancel(self) -> None:
