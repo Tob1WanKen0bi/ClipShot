@@ -50,20 +50,25 @@ jobs:
           EOF
           done
 
+      # Stored files count against the account's monthly storage allowance, so they are kept
+      # only a few days. Once it is used up, uploads fail; that leaves the run green, since the
+      # tests above decide whether it passed.
       - name: Upload the disk image
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: ClipShot-macOS
           path: dist/*.dmg
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 7
 
       - name: Upload what the tests saw
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: test-output
           path: tests/out/
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 3
