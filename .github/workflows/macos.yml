@@ -25,8 +25,30 @@ jobs:
         run: bash build-mac.sh
 
       - name: Test on this Mac
-        run: .venv-mac/bin/python tests/test_macos.py
+        # a crash prints where each thread was
+        run: .venv-mac/bin/python -X faulthandler tests/test_macos.py
         timeout-minutes: 8
+
+      - name: Show where the test crashed
+        if: failure()
+        run: |
+          for f in ~/Library/Logs/DiagnosticReports/Python*.ips; do
+            [ -f "$f" ] || continue
+            echo "== $f"
+            python3 - "$f" <<'EOF'
+          import json, sys
+          body = json.loads(open(sys.argv[1]).read().split("\n", 1)[1])
+          images = body.get("usedImages", [])
+          print(body.get("exception"), body.get("termination", {}).get("indicator"))
+          for thread in body.get("threads", []):
+              if thread.get("triggered"):
+                  print("crashed thread:", thread.get("name") or thread.get("queue") or "")
+                  for frame in thread.get("frames", [])[:40]:
+                      i = frame.get("imageIndex", -1)
+                      image = images[i].get("name", "?") if 0 <= i < len(images) else "?"
+                      print(f"  {image:28} {frame.get('symbol', hex(frame.get('imageOffset', 0)))}")
+          EOF
+          done
 
       - name: Upload the disk image
         if: always()

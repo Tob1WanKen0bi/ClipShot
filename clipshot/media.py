@@ -129,6 +129,32 @@ def list_microphones(ffmpeg: str | None) -> list[str]:
     return ["default"]
 
 
+_takes_input_queue: dict[tuple[str, int, int], bool] = {}
+
+
+def input_queue(ffmpeg: str) -> list[str]:
+    """-thread_queue_size for the input that follows, if this ffmpeg takes it there. Before
+    FFmpeg 7 it kept a slow moment of the encoder from making the screen grabber drop frames;
+    since then every input reads in a thread of its own and it did nothing there, and from
+    9.1 on it is for outputs only: given before an input, ffmpeg won't start at all."""
+    try:
+        st = os.stat(ffmpeg)
+        key = (ffmpeg, st.st_mtime_ns, st.st_size)      # a downloaded update is asked again
+    except OSError:
+        key = (ffmpeg, 0, 0)
+    if key not in _takes_input_queue:
+        try:
+            # it says so while reading the options, before it opens anything
+            r = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error",
+                                "-thread_queue_size", "8", "-i", os.devnull],
+                               capture_output=True, text=True, timeout=10,
+                               creationflags=NO_WINDOW, encoding="utf-8", errors="replace")
+            _takes_input_queue[key] = "thread_queue_size" not in r.stderr
+        except (OSError, subprocess.SubprocessError):
+            _takes_input_queue[key] = True     # as before: starting ffmpeg will say what's wrong
+    return ["-thread_queue_size", "512"] if _takes_input_queue[key] else []
+
+
 def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
                 mic: str | None = None, fps: int = 30, screen: int = 0,
                 system: list[str] | None = None) -> list[str]:
@@ -151,7 +177,7 @@ def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
     elif IS_MAC:
         # the name is matched by its start, and a colon would end it: the rest doesn't matter
         audio = f":{mic.split(':')[0]}" if mic else ""
-        args += ["-thread_queue_size", "512", "-f", "avfoundation", "-framerate", str(fps),
+        args += [*input_queue(ffmpeg), "-f", "avfoundation", "-framerate", str(fps),
                  "-capture_cursor", "1", "-pixel_format", "uyvy422",
                  "-i", f"Capture screen {screen}{audio}", "-vf", f"crop={w}:{h}:{x}:{y}"]
     else:

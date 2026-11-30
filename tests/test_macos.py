@@ -316,6 +316,15 @@ def test_ffmpeg():
     note(devices.replace("\n", " | ")[:600])
     ok("Capture screen 0" in devices, "it can see the screen")
     note(f"microphones: {media.list_microphones(ffmpeg_path)}")
+    note(f"before its input it gets: {media.input_queue(ffmpeg_path) or 'no -thread_queue_size'}")
+    with tempfile.TemporaryDirectory() as folder:
+        newer = Path(folder) / "ffmpeg"           # what FFmpeg 9.1 says, and it won't start
+        newer.write_text("#!/bin/sh\necho 'Option thread_queue_size (set the maximum number of queued packets"
+                         " per stream on the muxer) cannot be applied to input url /dev/null' >&2\nexit 234\n")
+        newer.chmod(0o755)
+        args = media.record_args(str(newer), 0, 0, 100, 100, Path("o.mp4"))
+        ok("-thread_queue_size" not in args and "avfoundation" in args,
+           "an ffmpeg that takes no -thread_queue_size before an input isn't given one")
 
 
 def probe(path):
