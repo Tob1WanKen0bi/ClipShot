@@ -334,9 +334,9 @@ class RecordSession(QObject):
                 self.loopback.stop()
                 self.loopback = None
                 return None
-            return self.loopback.ffmpeg_input()
+            return self.loopback.ffmpeg_input(self.ffmpeg)
         monitor = system_sound.linux_monitor()
-        return ["-thread_queue_size", "512", "-f", "pulse", "-i", monitor] if monitor else None
+        return [*media.input_queue(self.ffmpeg), "-f", "pulse", "-i", monitor] if monitor else None
 
     def begin(self) -> None:
         self._hide_corners()               # the area is fixed from here on

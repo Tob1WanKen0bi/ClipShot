@@ -233,10 +233,10 @@ class Loopback:
         self._ready.wait(5)
         return self.format is not None
 
-    def ffmpeg_input(self) -> list[str]:
+    def ffmpeg_input(self, ffmpeg: str) -> list[str]:
         name, rate, channels, _block = self.format
-        return ["-thread_queue_size", "1024", "-f", name, "-ar", str(rate), "-ac", str(channels),
-                "-i", f"tcp://127.0.0.1:{self.port}"]
+        return [*media.input_queue(ffmpeg, 1024), "-f", name, "-ar", str(rate),
+                "-ac", str(channels), "-i", f"tcp://127.0.0.1:{self.port}"]
 
     def stop(self) -> None:
         self._stop.set()

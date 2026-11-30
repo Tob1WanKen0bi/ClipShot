@@ -140,7 +140,7 @@ def list_microphones(ffmpeg: str | None) -> list[str]:
 _takes_input_queue: dict[tuple[str, int, int], bool] = {}
 
 
-def input_queue(ffmpeg: str) -> list[str]:
+def input_queue(ffmpeg: str, packets: int = 512) -> list[str]:
     """-thread_queue_size for the input that follows, if this ffmpeg takes it there. Before
     FFmpeg 7 it kept a slow moment of the encoder from making the screen grabber drop frames;
     since then every input reads in a thread of its own and it did nothing there, and from
@@ -160,7 +160,7 @@ def input_queue(ffmpeg: str) -> list[str]:
             _takes_input_queue[key] = "thread_queue_size" not in r.stderr
         except (OSError, subprocess.SubprocessError):
             _takes_input_queue[key] = True     # as before: starting ffmpeg will say what's wrong
-    return ["-thread_queue_size", "512"] if _takes_input_queue[key] else []
+    return ["-thread_queue_size", str(packets)] if _takes_input_queue[key] else []
 
 
 def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
@@ -176,11 +176,11 @@ def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
     # "info" tells when the first frame was grabbed: see first_frame_time
     args = [ffmpeg, "-hide_banner", "-loglevel", "level+info", "-nostats", "-y"]
     if IS_WIN:
-        args += ["-thread_queue_size", "512", "-f", "gdigrab", "-framerate", str(fps),
+        args += [*input_queue(ffmpeg), "-f", "gdigrab", "-framerate", str(fps),
                  "-draw_mouse", "1", "-offset_x", str(x), "-offset_y", str(y),
                  "-video_size", f"{w}x{h}", "-i", "desktop"]
         if mic:
-            args += ["-thread_queue_size", "512", "-f", "dshow", "-audio_buffer_size", "50",
+            args += [*input_queue(ffmpeg), "-f", "dshow", "-audio_buffer_size", "50",
                      "-i", f"audio={mic}"]
     elif IS_MAC:
         # the name is matched by its start, and a colon would end it: the rest doesn't matter
@@ -190,10 +190,10 @@ def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
                  "-i", f"Capture screen {screen}{audio}", "-vf", f"crop={w}:{h}:{x}:{y}"]
     else:
         display = os.environ.get("DISPLAY", ":0")
-        args += ["-thread_queue_size", "512", "-f", "x11grab", "-framerate", str(fps),
+        args += [*input_queue(ffmpeg), "-f", "x11grab", "-framerate", str(fps),
                  "-draw_mouse", "1", "-video_size", f"{w}x{h}", "-i", f"{display}+{x},{y}"]
         if mic:
-            args += ["-thread_queue_size", "512", "-f", "pulse", "-i", mic]
+            args += [*input_queue(ffmpeg), "-f", "pulse", "-i", mic]
     if system and not IS_MAC:
         args += system
         if mic:                      # inputs: 0 the screen, 1 the microphone, 2 the computer
