@@ -311,7 +311,7 @@ class RecordSession(QObject):
     def _mic(self) -> str | None:
         if not self.bar.mic.isChecked() or not self.mics:
             return None
-        wanted = self.settings.mic_device
+        wanted = media.device_name(self.settings.mic_device)    # as chosen with FFmpeg 9.1
         return wanted if wanted in self.mics else self.mics[0]
 
     # ------------------------------------------------------------ control
@@ -419,9 +419,19 @@ class RecordSession(QObject):
         if self._first_frame is None:
             found = media.first_frame_time(self._stderr)
             if found is not None:
-                # macOS's grabber doesn't count from the wall clock. It reports the time once
-                # it has read its first frames, about 0.17 s worth of them.
-                self._first_frame = found if abs(found - time.time()) < 60 else time.time() - 0.17
+                now = time.time()
+                if abs(found - now) < 60:            # Windows and Linux: the wall clock
+                    self._first_frame = found
+                elif media.IS_MAC and abs(found - (up := time.clock_gettime(time.CLOCK_UPTIME_RAW))) < 60:
+                    # macOS's grabber stamps frames with the host clock, the seconds since the
+                    # Mac started, which Python reads as CLOCK_UPTIME_RAW. From FFmpeg 9.1 on it
+                    # keeps the frames it took while starting up, so guessing from when it
+                    # says so (below) puts the labels half a second late.
+                    self._first_frame = now - (up - found)
+                else:
+                    # a clock of its own: it reports the time once it has read its first
+                    # frames, which used to be about 0.17 s worth of them
+                    self._first_frame = now - 0.17
         self._stderr = self._stderr[-4000:]
 
     def _errors(self) -> str:

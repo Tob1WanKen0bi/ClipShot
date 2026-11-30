@@ -315,7 +315,10 @@ def test_ffmpeg():
                              capture_output=True, text=True).stderr
     note(devices.replace("\n", " | ")[:600])
     ok("Capture screen 0" in devices, "it can see the screen")
-    note(f"microphones: {media.list_microphones(ffmpeg_path)}")
+    mics = media.list_microphones(ffmpeg_path)
+    note(f"microphones: {mics}")
+    ok(not any("uid:" in m for m in mics) and media.device_name("USB Mic  [uid:AppleUSB:1] [serial:42]") == "USB Mic",
+       "microphones go by their names, which ffmpeg chooses them by")
     note(f"before its input it gets: {media.input_queue(ffmpeg_path) or 'no -thread_queue_size'}")
     with tempfile.TemporaryDirectory() as folder:
         newer = Path(folder) / "ffmpeg"           # what FFmpeg 9.1 says, and it won't start

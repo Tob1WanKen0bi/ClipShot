@@ -98,6 +98,13 @@ def _registry_path() -> list[str]:
     return dirs
 
 
+def device_name(listed: str) -> str:
+    """The name a Mac's device is chosen by, from the line ffmpeg lists it on. From FFmpeg 9.1
+    on the list adds "  [uid:…]" after each name; given back with that, ffmpeg cuts the name
+    at its ":" and finds no such device."""
+    return listed.split("  [uid:")[0]
+
+
 def list_microphones(ffmpeg: str | None) -> list[str]:
     """Audio input devices by the name ffmpeg expects."""
     if not ffmpeg:
@@ -117,7 +124,8 @@ def list_microphones(ffmpeg: str | None) -> list[str]:
                                encoding="utf-8", errors="replace")
         except (OSError, subprocess.SubprocessError):
             return []
-        return re.findall(r"\] \[\d+\] (.+)", r.stderr.partition("audio devices:")[2])
+        listed = re.findall(r"\] \[\d+\] (.+)", r.stderr.partition("audio devices:")[2])
+        return [device_name(name) for name in listed]
     if shutil.which("pactl"):
         try:
             r = subprocess.run(["pactl", "list", "short", "sources"], capture_output=True,

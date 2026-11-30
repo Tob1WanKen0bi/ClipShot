@@ -29,10 +29,10 @@ jobs:
         run: .venv-mac/bin/python -X faulthandler tests/test_macos.py
         timeout-minutes: 8
 
-      - name: Show where the test crashed
+      - name: Show where the test or the app crashed
         if: failure()
         run: |
-          for f in ~/Library/Logs/DiagnosticReports/Python*.ips; do
+          for f in ~/Library/Logs/DiagnosticReports/{Python,ClipShot}*.ips; do
             [ -f "$f" ] || continue
             echo "== $f"
             python3 - "$f" <<'EOF'
