@@ -327,7 +327,7 @@ class ClipShot(QObject):
         self._open_editor(doc)
 
     def _open_editor(self, doc: document.Doc) -> None:
-        """Show the capture in the (single) editor window, like SnagIt."""
+        """Show the capture in the editor: one window for all captures."""
         ed, _new = self._get_editor()
         if ed.open_doc(doc):
             self._present(ed)

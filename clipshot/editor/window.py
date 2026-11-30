@@ -33,7 +33,7 @@ HIGHLIGHT_COLORS = ["#FFF100", "#FFB900", "#FF4F4F", "#FF66FF", "#B4A0FF",
 OUTLINE_COLORS = ["#FFFFFF", "#000000", "#7A7574", "#FFE100"]
 SMOOTH_TOOLS = ("pen", "highlighter")      # tools with a Smoothing slider
 FILE_APP = "Finder" if media.IS_MAC else "Explorer"
-DEFAULT_SMOOTHING = 3                      # gentle, like the Snipping Tool
+DEFAULT_SMOOTHING = 3                      # gentle
 
 # name, tooltip, default color, default size, (min, max) -- None = no style popup
 TOOLS = [
@@ -70,7 +70,7 @@ def _canvas(img: QImage, rect: QRect) -> QImage:
 
 
 class StylePopup(QFrame):
-    """Flyout with colour swatches and a size slider, like the Snipping Tool pen menu."""
+    """Flyout with colour swatches and a size slider, the pen's menu."""
 
     def __init__(self, parent, tool: str, color: QColor, size: int, on_change,
                  outline: QColor | None = None, on_outline=None,
@@ -122,7 +122,7 @@ class StylePopup(QFrame):
         row.addWidget(self.value)
         lay.addLayout(row)
 
-        # how much shaky input is evened out while drawing, like the Snipping Tool
+        # how much shaky input is evened out while drawing
         self.smooth_slider: QSlider | None = None
         if smoothing is not None:
             srow = QHBoxLayout()
@@ -304,7 +304,7 @@ class EmptyPage(QWidget):
 
 
 class EditorWindow(QMainWindow):
-    """Like SnagIt: one window, the open capture in the middle, all captures in the tray.
+    """One window: the open capture in the middle, all captures in the tray.
 
     Clicking another capture in the tray switches to it; its annotations stay editable.
     """

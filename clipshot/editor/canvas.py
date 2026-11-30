@@ -828,7 +828,7 @@ class CanvasView(QGraphicsView):
                 y = r.top() + r.height() * k / 3
                 painter.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
                 painter.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
-            # Snipping-tool style corner brackets and edge bars; a dark outline keeps them
+            # corner brackets and bars in the middle of each edge; a dark outline keeps them
             # visible over the checkerboard of an enlarged canvas
             L = min(22 / scale, r.width() / 3, r.height() / 3)
             for color, frame_w, bar_w in ((QColor(0, 0, 0, 150), 3.5, 6.5),

@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QWidget
 from . import platform_mac, platform_win
 from .theme import UI_FONT, pt
 
-ACCENT = QColor("#ff7a1a")   # SnagIt-ish orange crosshair / frame
+ACCENT = QColor("#ff7a1a")   # orange crosshair / frame
 DIM = QColor(0, 0, 0, 115)
 # The always-on-top bars of a recording and a scrolling capture. Windows: a tool window, no
 # taskbar button. KDE hides an app's tool ("utility") windows while another app is active,

@@ -166,8 +166,8 @@ class StrokeItem(QGraphicsPathItem, Annotation):
         self._apply_pen()
 
     def set_smoothing(self, level: int) -> None:
-        """0 (off) to 10 (strong). Points are evened out as they come in, like the Snipping
-        Tool; call finish() when the pen lifts so the line ends where it did."""
+        """0 (off) to 10 (strong). Points are evened out as they come in; call finish() when
+        the pen lifts so the line ends where it did."""
         self._alpha = 1.0 / (1.0 + 0.6 * max(0, level))
 
     def finish(self) -> None:
