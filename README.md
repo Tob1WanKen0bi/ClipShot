@@ -8,6 +8,12 @@ Python and Qt (PySide6). It runs on Windows 11 (first priority; see
 [Linux](#linux-rocky-linux-9-with-kde-plasma)). ClipShot is free software under the GPL; see
 [License](#license).
 
+**Website:** [tob1wanken0bi.github.io/ClipShot](https://tob1wanken0bi.github.io/ClipShot/), with
+guides and shortcuts. **Download:** the newest
+[release](https://github.com/Tob1WanKen0bi/ClipShot/releases/latest) has `ClipShot-Setup.exe`
+(or the portable `ClipShot.exe`) for Windows, `ClipShot-macOS-arm64.dmg` for Macs with Apple
+Silicon, and `ClipShot-linux.tar.gz` for Linux.
+
 ## Run
 
 ```bat
@@ -221,9 +227,13 @@ them, and a recording stays on one display. Settings live in
 
 ## Linux (Rocky Linux 9 with KDE Plasma)
 
-Copy or clone the folder, then run once:
+Unpack `ClipShot-linux.tar.gz` from the newest
+[release](https://github.com/Tob1WanKen0bi/ClipShot/releases/latest) in your home folder (or
+copy or clone the folder), then run once:
 
 ```sh
+tar -xzf ClipShot-linux.tar.gz -C ~
+cd ~/ClipShot
 bash install-linux.sh
 ```
 

@@ -44,7 +44,7 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QProgressBar, QPush
 from . import __version__, media
 from .ffmpeg_setup import _use_system_proxy
 
-RELEASES = ""          # "owner/repository" whose latest release is the newest ClipShot
+RELEASES = "Tob1WanKen0bi/ClipShot"   # "owner/repository" whose latest release is the newest ClipShot
 ROOT = Path(__file__).resolve().parent.parent
 WIN_ASSET = "ClipShot.exe"
 LINUX_ASSET = "ClipShot-linux.tar.gz"
