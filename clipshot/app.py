@@ -12,11 +12,12 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QProcess, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QImage
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import QApplication, QMenu, QMenuBar, QMessageBox, QSystemTrayIcon
+from PySide6.QtWidgets import (QApplication, QDialog, QMenu, QMenuBar, QMessageBox,
+                               QSystemTrayIcon)
 
 from . import (about, document, ffmpeg_setup, icons, media, migrate, platform_mac, platform_win,
                platform_x11, theme, updates)
-from .capture import CaptureSession, Countdown, capture_area, is_wayland
+from .capture import CaptureSession, Countdown, ScreenshotPermission, capture_area, is_wayland
 from .editor import EditorWindow
 from .recorder import RecordSession
 from .scrolling import ScrollCapture
@@ -424,7 +425,17 @@ class ClipShot(QObject):
         self._session.region_selected.connect(
             self._on_video_region if mode == "video" else self._on_scroll_region)
         self._session.cancelled.connect(self._on_cancel)
+        self._session.failed.connect(lambda: self._on_grab_failed(mode))
         self._session.start()
+
+    def _on_grab_failed(self, mode: str) -> None:
+        """Wayland: the desktop gave no screenshot, usually because it hasn't asked yet whether
+        ClipShot may take them. Ask with a ClipShot window in front, then capture again. Until
+        then the capture counts as running: the shortcut does nothing, the editor stays hidden."""
+        if ScreenshotPermission().exec() == QDialog.Accepted:
+            QTimer.singleShot(500, lambda: self._begin(mode, delayed=True))   # once it's gone
+        else:
+            self._on_cancel()
 
     def _remember_area(self, area) -> None:
         self.settings.last_area = area       # for "Capture previous area"

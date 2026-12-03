@@ -4,15 +4,14 @@ A free screenshot and screen-recording tool with a simple editor for marking up 
 Screenshots are saved as PNG and recordings as MP4, which you can export as MP4 or GIF. Built with
 Python and Qt (PySide6). It runs on Windows 11 (first priority; see
 [Windows](#windows)), on macOS 14.4 or newer (see
-[macOS](#macos)) and on Linux (set up for Rocky Linux 9 with KDE Plasma; see
-[Linux](#linux-rocky-linux-9-with-kde-plasma)). ClipShot is free software under the GPL; see
-[License](#license).
+[macOS](#macos)) and on Linux (Ubuntu, Arch Linux, Rocky Linux 9 and most others; see
+[Linux](#linux)). ClipShot is free software under the GPL; see [License](#license).
 
 **Website:** [clipshot.mucho-bueno.com](https://clipshot.mucho-bueno.com/), with
 guides and shortcuts. **Download:** the newest
 [release](https://github.com/Tob1WanKen0bi/ClipShot/releases/latest) has `ClipShot-Setup.exe`
 (or the portable `ClipShot.exe`) for Windows, `ClipShot-macOS-arm64.dmg` for Macs with Apple
-Silicon, and `ClipShot-linux.tar.gz` for Linux.
+Silicon, and `ClipShot-linux.tar.gz` for Linux (one archive for every distribution).
 
 ## Run
 
@@ -23,7 +22,7 @@ build.bat onefile   :: builds dist\ClipShot.exe, a single file to copy to anothe
 build.bat installer :: builds dist\ClipShot.exe and the installer dist\ClipShot-Setup.exe
 ```
 ```sh
-bash install-linux.sh   # Linux (made for Rocky Linux 9 + KDE): sets it up, adds a menu entry
+bash install-linux.sh   # Linux: sets it up, adds a menu entry
 ./run.sh                # Linux, from source
 bash build-mac.sh       # macOS, on a Mac: builds dist/ClipShot.app and a .dmg
 ```
@@ -225,9 +224,9 @@ them, and a recording stays on one display. Settings live in
 `~/Library/Preferences/com.clipshot.ClipShot.plist`, and editable annotations in
 `~/Library/Application Support/ClipShot/ClipShot/edits`.
 
-## Linux (Rocky Linux 9 with KDE Plasma)
+## Linux
 
-Unpack `ClipShot-linux.tar.gz` from the newest
+One download for every distribution: unpack `ClipShot-linux.tar.gz` from the newest
 [release](https://github.com/Tob1WanKen0bi/ClipShot/releases/latest) in your home folder (or
 copy or clone the folder), then run once:
 
@@ -237,39 +236,65 @@ cd ~/ClipShot
 bash install-linux.sh
 ```
 
+Tested on Ubuntu 24.04 and 26.04, Arch Linux and Rocky Linux 9 (with KDE Plasma).
+
 It needs **no admin rights**. It uses the newest Python 3.9 or later already installed (Rocky 9's
 own `python3` 3.9 is fine) and never downloads Python itself. Qt for Python and NumPy go into
 `.venv-linux`, unless Python can already use them in the versions ClipShot needs, however they were
 installed. The system's own Qt can't stand in for them: ClipShot needs Qt for Python 6.7 or later,
-which brings the Qt it was built for. Rocky 9 doesn't come with them, so there the computer needs
-internet once for about 140 MB. Then it adds **ClipShot** to the application menu. It also lists any
-system packages that are missing, with the `dnf` commands for someone with admin rights; it never
-runs `sudo` itself, and ClipShot works without them:
+which brings the Qt it was built for. So the computer needs internet once, for about 160 MB.
+Ubuntu and Debian leave pip's installer out of Python (it is in `python3-venv`); then the setup
+downloads pip from PyPI too. Then it adds **ClipShot** to the application menu. It also lists any
+system packages that are missing, with the `apt`, `pacman` or `dnf` commands for someone with
+admin rights; it never runs `sudo` itself, and ClipShot works without them:
 
-- **Qt libraries**, e.g. `xcb-util-cursor`, which ClipShot's Qt 6 needs on X11 and a Plasma 5
-  desktop may lack. Without admin rights, the setup copies a missing library out of its package
-  (`dnf download`, from the repositories the computer already uses, e.g. EPEL) into
-  `.venv-linux/lib-extra`, and `run.sh` uses it from there; nothing is installed.
+- **Qt libraries**, e.g. `xcb-util-cursor` (`libxcb-cursor0` on Ubuntu), which ClipShot's Qt 6
+  needs on X11 and many desktops lack. The setup asks Qt's own plugins which libraries they can't
+  find. Without admin rights, it copies a missing one out of its package (`apt-get download` on
+  Ubuntu, `dnf download` on Rocky, from the repositories the computer already uses) into
+  `.venv-linux/lib-extra`, and `run.sh` uses it from there; nothing is installed. On Arch that
+  isn't possible without admin rights, so it gives the `pacman` command instead.
 - **ffmpeg** for recording and exporting videos. Without admin rights, let ClipShot download
-  it (see [Run](#run)). With them, install RPM Fusion's `ffmpeg` (EPEL's `ffmpeg-free` lacks the
+  it (see [Run](#run)). With them, install your distribution's: `sudo apt install ffmpeg`,
+  `sudo pacman -S ffmpeg`, or on Rocky RPM Fusion's `ffmpeg` (EPEL's `ffmpeg-free` lacks the
   H.264 encoder ClipShot uses).
 - **xdotool** (optional) so scrolling capture can scroll by itself. Without it you scroll yourself.
 
 Run it again after moving the folder or updating ClipShot.
 
+**What works where.** Wayland, the default session on current desktops, doesn't let apps read
+the screen themselves, and GNOME 49 and Plasma 6.8 dropped their X11 sessions altogether:
+
+| Session | Screenshots | Recording, scrolling capture |
+|---|---|---|
+| X11: Ubuntu 24.04 "Ubuntu on Xorg", Rocky 9 "Plasma (X11)", Xfce, Cinnamon, MATE, i3 and other X11 desktops | yes | yes |
+| Wayland: Ubuntu 25.10 and later (GNOME only runs on Wayland), Arch with GNOME or Plasma 6.8 and later, any desktop's Wayland session | yes | no |
+
+- **Screenshots under Wayland** come from Spectacle on KDE, `grim` or `gnome-screenshot` if
+  installed, and otherwise from the desktop's screenshot portal, which GNOME uses. GNOME asks once
+  whether ClipShot may take screenshots, and only while a ClipShot window is in front, so the
+  first capture opens a small ClipShot window: click **Ask**, then choose **Allow** (GNOME says
+  "apps" instead of ClipShot when ClipShot was started from a terminal). After **Deny**, the same
+  window comes up at the next capture, and **Ask** asks again.
+- **Recording and scrolling capture** need an X11 session (`ffmpeg` with x11grab; sound via
+  PulseAudio or PipeWire) and say so under Wayland. Window detection (click to capture a window)
+  isn't available on Linux; drag a region instead.
 - **Keyboard shortcuts:** Linux has no global hotkey API, so the menu entry has actions instead:
-  Capture, Capture previous area, Scrolling capture and Record video. In KDE, open **System
-  Settings › Keyboard › Shortcuts › Add New › Application** (Plasma 5: **System Settings ›
-  Shortcuts › Shortcuts › Add Application…**), pick ClipShot and give the actions keys. `Print` belongs to Spectacle by default, so free it there first. A running ClipShot
-  picks the action up; pressing the video shortcut again stops a recording. The actions are also
-  in the menu entry's right-click menu, and `run.sh --capture | --previous | --scroll | --video`
-  works from any launcher.
-- **X11 session ("Plasma (X11)" on the login screen, package `plasma-workspace-x11`):** everything
-  works, including recording (`ffmpeg` with x11grab; sound via PulseAudio). Window detection
-  (click to capture a window) isn't available on Linux; drag a region instead.
-- **Wayland session** (Plasma's default): screenshots go through Spectacle (or `grim` /
-  `gnome-screenshot` elsewhere), since Wayland doesn't let apps read the screen directly.
-  Recording and scrolling capture need X11 and say so.
+  Capture, Capture previous area, Scrolling capture and Record video. A running ClipShot picks
+  the action up; pressing the video shortcut again stops a recording. The actions are also in the
+  menu entry's right-click menu, and `run.sh --capture | --previous | --scroll | --video` works
+  from any launcher. The setup's last lines say how for your desktop:
+  - **GNOME** (Ubuntu): **Settings › Keyboard › View and Customize Shortcuts › Custom Shortcuts**,
+    one shortcut per command, e.g. `~/ClipShot/run.sh --capture` (with the full path the setup
+    prints). `Print` belongs to GNOME's screenshot tool; give that another key under
+    **Screenshots** first.
+  - **KDE**: **System Settings › Keyboard › Shortcuts › Add New › Application** (Plasma 5:
+    **System Settings › Shortcuts › Shortcuts › Add Application…**), pick ClipShot and give the
+    actions keys. `Print` belongs to Spectacle by default, so free it there first.
+  - Other desktops: a custom shortcut per `run.sh` command, in the desktop's keyboard settings.
+- **Tray:** ClipShot waits in the system tray. Ubuntu's GNOME shows tray icons; GNOME elsewhere
+  (e.g. on Arch) needs the AppIndicator extension for that, and without a tray ClipShot opens its
+  editor at start instead.
 - **Pen tablets:** pressure works through Qt's normal tablet support; the Wintab setting is
   Windows-only.
 

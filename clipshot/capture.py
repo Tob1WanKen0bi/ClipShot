@@ -2,16 +2,18 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
 
-from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import (SLOT, QEventLoop, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer,
+                            QUrl, Signal, Slot)
 from PySide6.QtGui import (QColor, QCursor, QFont, QGuiApplication, QImage, QPainter,
                            QPainterPath, QPen, QPixmap, QRegion, QScreen)
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QVBoxLayout, QWidget
 
 from . import platform_mac, platform_win
 from .theme import UI_FONT, pt
@@ -67,7 +69,8 @@ class ScreenShot:
 
 
 def _external_grab() -> QImage | None:
-    """Wayland fallback: Qt cannot read the screen there, so shell out to a tool."""
+    """Wayland fallback: Qt cannot read the screen there, so shell out to a tool, or ask the
+    desktop's screenshot portal (GNOME has no screenshot command any more)."""
     fd, out = tempfile.mkstemp(suffix=".png")    # only this person can read it
     os.close(fd)
     try:
@@ -81,10 +84,187 @@ def _external_grab() -> QImage | None:
                         return img
                 except (subprocess.SubprocessError, OSError):
                     pass
-        return None
     finally:
         os.unlink(out)
+    return None if _gnome_would_refuse() else _portal_grab()
 
+
+class _PortalReply(QObject):
+    """The answer to one portal request (its Request object's Response signal)."""
+    done = Signal()
+    count = 0
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.code, self.results = None, {}
+
+    @Slot("uint", "QVariantMap")
+    def response(self, code, results) -> None:
+        self.code, self.results = int(code), dict(results)
+        self.done.emit()
+
+
+PORTAL = "org.freedesktop.portal.Desktop"
+PORTAL_WAIT_MS = 120_000    # the first time, the desktop asks whether ClipShot may take screenshots
+
+
+def _portal_grab() -> QImage | None:
+    """All screens, from org.freedesktop.portal.Screenshot. Non-interactive: the desktop asks
+    once ("Allow ClipShot to take screenshots?") and remembers the answer. None if there is no
+    portal, the answer was no, or nobody answered in time."""
+    try:
+        from PySide6.QtDBus import QDBusConnection, QDBusMessage
+    except ImportError:
+        return None
+    bus = QDBusConnection.sessionBus()
+    if not bus.isConnected():
+        return None
+    _PortalReply.count += 1
+    token = f"clipshot{os.getpid()}_{_PortalReply.count}"
+    # the request's path is known beforehand, so the answer can't come before we listen
+    sender = bus.baseService().lstrip(":").replace(".", "_")
+    path = f"/org/freedesktop/portal/desktop/request/{sender}/{token}"
+    reply = _PortalReply()
+    signal = (PORTAL, path, "org.freedesktop.portal.Request", "Response")
+    if not bus.connect(*signal, reply, SLOT("response(uint,QVariantMap)")):
+        return None
+    try:
+        call = QDBusMessage.createMethodCall(PORTAL, "/org/freedesktop/portal/desktop",
+                                             "org.freedesktop.portal.Screenshot", "Screenshot")
+        call.setArguments(["", {"handle_token": token, "interactive": False}])
+        if bus.call(call).type() != QDBusMessage.ReplyMessage:
+            return None                 # no portal, or it has no Screenshot
+        if reply.code is None:
+            loop = QEventLoop()
+            reply.done.connect(loop.quit)
+            QTimer.singleShot(PORTAL_WAIT_MS, loop.quit)
+            loop.exec(QEventLoop.ExcludeUserInputEvents)
+        if reply.code is None:          # nobody answered: take the question away
+            bus.call(QDBusMessage.createMethodCall(PORTAL, path, "org.freedesktop.portal.Request",
+                                                   "Close"))
+            return None
+        if reply.code != 0:
+            return None
+        file = QUrl(str(reply.results.get("uri", ""))).toLocalFile()
+        if not file:
+            return None
+        img = QImage(file)
+        try:
+            os.unlink(file)             # the portal made it for this request only
+        except OSError:
+            pass
+        return None if img.isNull() else img
+    finally:
+        bus.disconnect(*signal, reply, SLOT("response(uint,QVariantMap)"))
+
+
+
+# how desktops name the systemd unit they start an app in, as the portal reads it:
+# app-gnome-clipshot-1234.scope, app-gnome-clipshot-autostart.service, app-clipshot@1.service
+_UNIT = re.compile(r"app-(?:[0-9A-Za-z]+-)?(.+?)(?:-autostart)?(?:@[0-9A-Za-z]*)?\.service"
+                   r"|app-(?:[0-9A-Za-z]+-)?(.+?)-[0-9A-Za-z]*\.scope")
+STORE = ("org.freedesktop.impl.portal.PermissionStore",
+         "/org/freedesktop/impl/portal/PermissionStore",
+         "org.freedesktop.impl.portal.PermissionStore")
+
+
+def _portal_app_id() -> str:
+    """The name the screenshot portal knows ClipShot by: "clipshot" when the menu entry or the
+    sign-in started it, "" when something else did (a terminal, for example)."""
+    try:
+        with open("/proc/self/cgroup", encoding="utf-8") as f:
+            unit = f.read().strip().splitlines()[-1].rsplit("/", 1)[-1]
+    except (OSError, IndexError):
+        return ""
+    m = _UNIT.fullmatch(unit)
+    if not m:
+        return ""
+    return re.sub(r"\\x([0-9a-fA-F]{2})", lambda h: chr(int(h[1], 16)), m[1] or m[2])
+
+
+def _store_call(method: str, *args):
+    """A call to the desktop's permission store, where the portal keeps its answers; None if
+    it fails."""
+    try:
+        from PySide6.QtDBus import QDBusConnection, QDBusMessage
+    except ImportError:
+        return None
+    call = QDBusMessage.createMethodCall(*STORE, method)
+    call.setArguments(list(args))
+    reply = QDBusConnection.sessionBus().call(call)
+    return reply.arguments() if reply.type() == QDBusMessage.ReplyMessage else None
+
+
+def screenshot_answer() -> str | None:
+    """What the desktop remembers about ClipShot taking screenshots: "yes", "no", or None."""
+    reply = _store_call("GetPermission", "screenshot", "screenshot", _portal_app_id())
+    values = list(reply[0]) if reply else []
+    return str(values[0]) if values else None
+
+
+def _gnome_would_refuse() -> bool:
+    """GNOME asks whether ClipShot may take screenshots only while a ClipShot window has the
+    focus (when it knows ClipShot by name). Otherwise it refuses, or with no window in focus
+    GNOME 46 never answers at all, so ClipShot's own window had better ask."""
+    win = QGuiApplication.focusWindow()     # may be the editor, hidden for the capture
+    return ("GNOME" in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":")
+            and (win is None or not win.isVisible())
+            and _portal_app_id() != ""
+            and screenshot_answer() is None)
+
+
+def ask_for_screenshots() -> bool:
+    """After the person clicked Ask: request a screenshot from the portal again, so that the
+    desktop asks its question. An earlier Deny is forgotten first, or it wouldn't ask. Call it
+    while a ClipShot window is in front: GNOME asks only the app that has the focus."""
+    if screenshot_answer() == "no":
+        _store_call("DeletePermission", "screenshot", "screenshot", _portal_app_id())
+    return _portal_grab() is not None
+
+
+class ScreenshotPermission(QDialog):
+    """Under Wayland, when the desktop gave no screenshot. GNOME asks once whether ClipShot may
+    take screenshots, but only while a ClipShot window has the focus, so a capture started by
+    a shortcut over another app gets a refusal instead of the question. This window is in
+    front: its Ask button requests a screenshot again. Accepted once the desktop allowed it."""
+
+    INTRO = ("Under Wayland, apps can't read the screen themselves: your desktop decides "
+             "whether ClipShot may take screenshots. It asks only once, and only while a "
+             "ClipShot window is in front.\n\nClick Ask, then choose Allow.")
+    WAITING = "Waiting for your answer in the desktop's window..."
+    DENIED = ("You chose Deny, so ClipShot can't take screenshots. Click Ask to be asked again, "
+              "then choose Allow.")
+    NOTHING = ("Your desktop didn't give ClipShot a screenshot. If it asked nothing, it may have "
+               "no screenshot portal: on wlroots desktops such as Sway, install grim. "
+               "An X11 session works too.")
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("ClipShot")
+        self._text = QLabel(self.DENIED if screenshot_answer() == "no" else self.INTRO)
+        self._text.setWordWrap(True)
+        self._text.setMinimumWidth(pt(300))
+        buttons = QDialogButtonBox()
+        self.ask = buttons.addButton("Ask", QDialogButtonBox.ActionRole)   # keeps the window open
+        self.ask.setDefault(True)
+        buttons.addButton(QDialogButtonBox.Cancel)
+        buttons.rejected.connect(self.reject)
+        self.ask.clicked.connect(self._on_ask)
+        layout = QVBoxLayout(self)
+        layout.addWidget(self._text)
+        layout.addWidget(buttons)
+
+    def text(self) -> str:
+        return self._text.text()
+
+    def _on_ask(self) -> None:
+        self.ask.setEnabled(False)
+        self._text.setText(self.WAITING)
+        if ask_for_screenshots():
+            self.accept()
+            return
+        self.ask.setEnabled(True)
+        self._text.setText(self.DENIED if screenshot_answer() == "no" else self.NOTHING)
 
 def _mac_grab(screen: QScreen) -> QImage | None:
     """For when Qt's grab fails: macOS has been phasing out the call it relies on."""
@@ -162,6 +342,8 @@ def capture_area(area: QRect) -> QImage | None:
 
 
 def _looks_black(img: QImage) -> bool:
+    if img.isNull():                    # Wayland: Qt got nothing at all
+        return True
     small = img.scaled(16, 16)
     return all(QColor(small.pixel(x, y)).value() < 3 for x in range(16) for y in range(16))
 
@@ -453,6 +635,7 @@ class CaptureSession(QObject):
     area_chosen = Signal(QRect)
     region_selected = Signal(object, QRect)
     cancelled = Signal()
+    failed = Signal()        # Wayland: the desktop gave no screenshot (no tool, or not allowed)
 
     def __init__(self, mode: str = "image", parent=None) -> None:
         super().__init__(parent)
@@ -460,8 +643,12 @@ class CaptureSession(QObject):
         self.overlays: list[CaptureOverlay] = []
 
     def start(self) -> None:
+        shots = grab_all()
+        if is_wayland() and (not shots or any(s.image.isNull() for s in shots)):
+            self.failed.emit()
+            return
         wins = platform_mac.list_windows() if platform_mac.IS_MAC else platform_win.list_windows()
-        for shot in grab_all():
+        for shot in shots:
             geo = shot.screen.geometry()
             local = []
             for w in wins:

@@ -432,11 +432,12 @@
       <article class="platform" id="linux">
         <div class="platform-head">
           <span class="os-mark"><svg class="icon"><use href="#i-terminal"/></svg></span>
-          <div><h3>Linux</h3><p>Made for Rocky Linux 9 with KDE Plasma.</p></div>
+          <div><h3>Linux</h3><p>For Ubuntu, Arch Linux, Rocky Linux 9 and most other distributions.</p></div>
         </div>
         <div class="download">
           <a class="btn btn-primary" href="https://github.com/Tob1WanKen0bi/ClipShot/releases/latest/download/ClipShot-linux.tar.gz"><svg class="icon"><use href="#i-download"/></svg>Download for Linux</a>
-          <p><code>ClipShot-linux.tar.gz</code>, a small archive. The setup fetches the rest.</p>
+          <p><code>ClipShot-linux.tar.gz</code>, one small archive for every distribution. The setup
+            fetches the rest.</p>
         </div>
         <ol class="steps">
           <li><strong>Unpack it in your home folder</strong>
@@ -448,21 +449,34 @@
             <pre><code>cd ~/ClipShot
 bash install-linux.sh</code></pre>
             <p>It needs no admin rights and never uses <code>sudo</code>. It downloads ClipShot's
-              parts (about 140&nbsp;MB) into the folder and adds <strong>ClipShot</strong> to the
-              application menu. If system packages are missing, it lists them with the commands to
-              give to someone with admin rights; ClipShot works without them. Run it again after
-              moving the folder or updating ClipShot.</p></li>
+              parts (about 160&nbsp;MB) into the folder and adds <strong>ClipShot</strong> to the
+              application menu. If system packages are missing, it lists them with the
+              <code>apt</code>, <code>pacman</code> or <code>dnf</code> command to run with admin
+              rights; ClipShot works without them. Run it again after moving the folder or updating
+              ClipShot.</p></li>
           <li><strong>Give it keyboard shortcuts</strong>
-            <p>Linux has no way for apps to claim keys, so you set them in KDE: open
-              <em>System Settings › Keyboard › Shortcuts › Add New › Application</em>
-              (Plasma 5: <em>System Settings › Shortcuts › Shortcuts › Add Application…</em>), pick
-              ClipShot and give its actions keys: <strong>Capture</strong>, <strong>Capture previous
-              area</strong>, <strong>Scrolling capture</strong> and <strong>Record video</strong>.
-              <kbd>Print</kbd> belongs to Spectacle at first, so free it there.</p></li>
-          <li><strong>Choose “Plasma (X11)” when you log in</strong>
-            <p>Everything works there, including recording with sound. In a Wayland session,
-              screenshots work, but recording and scrolling capture don't. Selecting a window by
-              clicking isn't available on Linux; drag around it instead.</p></li>
+            <p>Linux has no way for apps to claim keys, so you set them in your desktop. The
+              setup's last lines say how.</p>
+            <p><strong>GNOME</strong> (Ubuntu): open <em>Settings › Keyboard › View and Customize
+              Shortcuts › Custom Shortcuts</em> and add one shortcut per command the setup lists,
+              such as <code>~/ClipShot/run.sh --capture</code>. <kbd>Print</kbd> belongs to GNOME's
+              screenshot tool, so give that another key under <em>Screenshots</em> first.</p>
+            <p><strong>KDE</strong>: open <em>System Settings › Keyboard › Shortcuts › Add New ›
+              Application</em> (Plasma 5: <em>System Settings › Shortcuts › Shortcuts › Add
+              Application…</em>), pick ClipShot and give its actions keys: <strong>Capture</strong>,
+              <strong>Capture previous area</strong>, <strong>Scrolling capture</strong> and
+              <strong>Record video</strong>. <kbd>Print</kbd> belongs to Spectacle at first, so free
+              it there.</p></li>
+          <li><strong>Know what your session can do</strong>
+            <p>Screenshots work everywhere. Recording and scrolling capture need an X11 session:
+              <em>Ubuntu on Xorg</em> on Ubuntu 24.04 (the gear button on the login screen),
+              <em>Plasma (X11)</em> on Rocky 9, or an X11 desktop such as Xfce. Ubuntu 25.10 and
+              later, and Arch with GNOME or KDE Plasma 6.8 and later, run only on Wayland, so there
+              ClipShot takes screenshots only.</p>
+            <p>Under Wayland, your first capture opens a small ClipShot window: click
+              <strong>Ask</strong>, and when GNOME asks whether ClipShot may take screenshots, choose
+              <strong>Allow</strong>. Selecting a window by clicking isn't available on Linux; drag
+              around it instead.</p></li>
         </ol>
       </article>
 
@@ -733,7 +747,7 @@ bash install-linux.sh</code></pre>
           </table>
         </div>
         <p class="muted" style="margin-top:12px;font-size:.93rem">On a Mac the defaults are <kbd>⌘</kbd><kbd>⇧</kbd><kbd>1</kbd>, <kbd>2</kbd>, <kbd>7</kbd> and <kbd>8</kbd>, in this order, and elsewhere on this page <kbd>Ctrl</kbd> means <kbd>⌘</kbd> and <kbd>Alt</kbd> means <kbd>⌥</kbd>.</p>
-        <p class="muted" style="margin-top:12px;font-size:.93rem">Change them in <a href="#settings">Settings</a>. On Linux you assign keys in KDE instead (see <a href="#linux">Get started</a>).</p>
+        <p class="muted" style="margin-top:12px;font-size:.93rem">Change them in <a href="#settings">Settings</a>. On Linux you assign keys in your desktop's settings instead (see <a href="#linux">Get started</a>).</p>
       </div>
 
       <div>
@@ -860,7 +874,7 @@ bash install-linux.sh</code></pre>
           <code>%S</code> second. The default gives names like <code>ClipShot_2026-11-01_10-24-31.png</code>.</dd>
         <dt>Hotkeys<span class="tag">Windows</span></dt>
         <dd>The keys for capture, previous area, scrolling capture and recording. Click a box and press
-          the new keys; the × clears it. On Linux, set them in KDE.</dd>
+          the new keys; the × clears it. On Linux, set them in your desktop's settings.</dd>
         <dt>Screenshot delay</dt>
         <dd>Wait 1 to 5 seconds before a screenshot, to open a menu first. Also in the arrow menu beside <strong>Capture</strong>.</dd>
         <dt>Copy every capture to the clipboard</dt>
@@ -1041,10 +1055,26 @@ bash install-linux.sh</code></pre>
       <details class="card">
         <summary>On Linux, recording says it needs X11</summary>
         <div class="card-body">
-          <p>Wayland, Plasma's default session, doesn't let apps read the screen directly. Screenshots
-            still work there (through Spectacle), but for recording and scrolling capture, log out and
-            choose <strong>Plasma (X11)</strong> on the login screen. If it isn't offered, the package
-            <code>plasma-workspace-x11</code> is missing; ask someone with admin rights.</p>
+          <p>Wayland, the default session on current desktops, doesn't let apps read the screen
+            directly. Screenshots still work there (through the desktop, or Spectacle on KDE), but
+            recording and scrolling capture need an X11 session. Log out and choose it on the login
+            screen: <strong>Ubuntu on Xorg</strong> on Ubuntu 24.04 (the gear button),
+            <strong>Plasma (X11)</strong> on Rocky 9 (if it isn't offered, the package
+            <code>plasma-workspace-x11</code> is missing). GNOME 49 and KDE Plasma 6.8 have no X11
+            session any more, so on Ubuntu 25.10 and later and on current Arch with GNOME or KDE,
+            ClipShot only takes screenshots, unless you log in to an X11 desktop such as Xfce.</p>
+        </div>
+      </details>
+      <details class="card">
+        <summary>On Linux, ClipShot asks me to allow screenshots</summary>
+        <div class="card-body">
+          <p>Under Wayland, apps can't read the screen themselves. GNOME asks once whether ClipShot
+            may take screenshots, and only while a ClipShot window is in front, so the first capture
+            opens a small ClipShot window: click <strong>Ask</strong>, then choose
+            <strong>Allow</strong>. If you chose <strong>Deny</strong>, the window comes up again at
+            the next capture; click <strong>Ask</strong> to be asked again.</p>
+          <p>If no question appears, your desktop may have no screenshot portal. On Sway and other
+            wlroots desktops, install <code>grim</code>; an X11 session works too.</p>
         </div>
       </details>
       <details class="card">
