@@ -32,6 +32,11 @@ fi
 
 APP=dist/ClipShot.app
 plist() { plutil -replace "$1" "$2" "$3" "$APP/Contents/Info.plist"; }
+# Finder's Get Info shows this version; PyInstaller would leave it at 0.0.0
+VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' clipshot/__init__.py)"
+[ -n "$VERSION" ] || { echo "No __version__ in clipshot/__init__.py" >&2; exit 1; }
+plist CFBundleShortVersionString -string "$VERSION"
+plist CFBundleVersion -string "$VERSION"
 plist NSMicrophoneUsageDescription -string "ClipShot records your microphone when you tick Microphone on the recording bar."
 plist NSHighResolutionCapable -bool true
 plist LSMinimumSystemVersion -string "14.4"

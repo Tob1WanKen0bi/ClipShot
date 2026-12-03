@@ -891,6 +891,9 @@ def test_built_app():
     plist = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
     ok(plist.get("NSMicrophoneUsageDescription"), "it says why it wants the microphone")
     ok(plist.get("CFBundleIdentifier") == "io.github.tob1wanken0bi.clipshot", plist.get("CFBundleIdentifier"))
+    from clipshot import __version__
+    shown = (plist.get("CFBundleShortVersionString"), plist.get("CFBundleVersion"))
+    ok(shown == (__version__, __version__), f"Finder shows its version {shown}, not 0.0.0")
     parts = [f for name in ("QtCore", "QtGui", "QtWidgets", "QtMultimedia")
              for f in (app / "Contents" / "Frameworks").rglob(f"{name}.framework/Versions/A/{name}")]
     needs = {}
