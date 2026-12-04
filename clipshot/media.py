@@ -163,6 +163,11 @@ def input_queue(ffmpeg: str, packets: int = 512) -> list[str]:
     return ["-thread_queue_size", str(packets)] if _takes_input_queue[key] else []
 
 
+# Lined up with the screen, the sound starts a moment after the picture: silence until then,
+# so the file needn't rely on every player honouring a sound track that starts late
+SOUND_FROM_ZERO = "aresample=first_pts=0"
+
+
 def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
                 mic: str | None = None, fps: int = 30, screen: int = 0,
                 system: list[str] | None = None) -> list[str]:
@@ -175,13 +180,28 @@ def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
     """
     # "info" tells when the first frame was grabbed: see first_frame_time
     args = [ffmpeg, "-hide_banner", "-loglevel", "level+info", "-nostats", "-y"]
+    # Windows and X11: before it opens the sound, ffmpeg probes the screen grabber with 5 MB of
+    # frames, 0.05 to 0.7 s of them, the more the smaller the area. Each input then starts at 0
+    # on its own, so the sound came that much early. One frame is enough to probe a screen, and
+    # -isync puts the sound where it belongs against the screen: both on the wall clock. (The
+    # computer's sound on Windows lines itself up: see system_sound.)
+    grabbed = not IS_MAC
+    probe = ["-probesize", "32"]
+    mic_from_zero = SOUND_FROM_ZERO
     if IS_WIN:
-        args += [*input_queue(ffmpeg), "-f", "gdigrab", "-framerate", str(fps),
+        args += [*input_queue(ffmpeg), *probe, "-f", "gdigrab", "-framerate", str(fps),
                  "-draw_mouse", "1", "-offset_x", str(x), "-offset_y", str(y),
                  "-video_size", f"{w}x{h}", "-i", "desktop"]
         if mic:
-            args += [*input_queue(ffmpeg), "-f", "dshow", "-audio_buffer_size", "50",
-                     "-i", f"audio={mic}"]
+            # dshow stamps the sound with a clock of its own, so it is stamped with the wall
+            # clock as it comes in, once a piece's 50 ms are full. Only the first piece's stamp
+            # is kept, and the rest follow it by their length: ffmpeg reads the first the moment
+            # it comes, but reads late while it starts up, and pieces read together would be
+            # stamped together.
+            args += [*input_queue(ffmpeg), "-use_wallclock_as_timestamps", "1",
+                     "-itsoffset", "-0.05", "-isync", "0",
+                     "-f", "dshow", "-audio_buffer_size", "50", "-i", f"audio={mic}"]
+            mic_from_zero = f"asetpts=STARTPTS+N/SR/TB,{SOUND_FROM_ZERO}"
     elif IS_MAC:
         # the name is matched by its start, and a colon would end it: the rest doesn't matter
         audio = f":{mic.split(':')[0]}" if mic else ""
@@ -190,15 +210,29 @@ def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
                  "-i", f"Capture screen {screen}{audio}", "-vf", f"crop={w}:{h}:{x}:{y}"]
     else:
         display = os.environ.get("DISPLAY", ":0")
-        args += [*input_queue(ffmpeg), "-f", "x11grab", "-framerate", str(fps),
-                 "-draw_mouse", "1", "-video_size", f"{w}x{h}", "-i", f"{display}+{x},{y}"]
+        args += [*input_queue(ffmpeg), *probe, "-f", "x11grab",
+                 "-framerate", str(fps), "-draw_mouse", "1", "-video_size", f"{w}x{h}",
+                 "-i", f"{display}+{x},{y}"]
         if mic:
-            args += [*input_queue(ffmpeg), "-f", "pulse", "-i", mic]
+            args += [*input_queue(ffmpeg), "-isync", "0", "-f", "pulse", "-i", mic]
+        if system:
+            system = ["-isync", "0", *system]       # also the wall clock
     if system and not IS_MAC:
         args += system
         if mic:                      # inputs: 0 the screen, 1 the microphone, 2 the computer
-            args += ["-filter_complex", "[1:a][2:a]amix=inputs=2:duration=longest:normalize=0[a]",
-                     "-map", "0:v", "-map", "[a]"]
+            mix = "amix=inputs=2:duration=longest:normalize=0[a]"
+            # amix goes by sample count, not by time: each sound from 0 first, or the one that
+            # opened later (on X11 the computer's, by some 60 ms) would come early by the difference
+            mix = f"[1:a]{mic_from_zero}[m];[2:a]{SOUND_FROM_ZERO}[s];[m][s]{mix}" if grabbed \
+                else f"[1:a][2:a]{mix}"
+            args += ["-filter_complex", mix, "-map", "0:v", "-map", "[a]"]
+    if grabbed:
+        # each frame to its nearest place in the constant frame rate below; on its own, that
+        # repeats a frame which comes late (one does while ffmpeg opens the sound) and then
+        # stays a frame behind for the rest of the recording
+        args += ["-vf", f"fps={fps}"]
+        if bool(mic) != bool(system):
+            args += ["-af", mic_from_zero if mic else SOUND_FROM_ZERO]
     # constant frame rate: a frame the grabber missed is repeated instead of leaving a gap,
     # so frame-by-frame stepping and GIF timing stay even
     args += ["-fps_mode", "cfr", "-r", str(fps),
