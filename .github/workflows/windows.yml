@@ -35,17 +35,21 @@ jobs:
       - name: Install Inno Setup 7
         shell: pwsh
         run: |
-          $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe"
-          if (Get-Command winget -ErrorAction SilentlyContinue) {
+          function Find-Iscc {
+            $places = "$env:LOCALAPPDATA\Programs", $env:ProgramFiles, ${env:ProgramFiles(x86)}
+            foreach ($exe in Get-ChildItem $places -Filter ISCC.exe -Recurse -Depth 2 -ErrorAction SilentlyContinue) {
+              $banner = (& $exe.FullName 2>&1 | Select-Object -First 1) -join ""
+              "found $($exe.FullName): $banner" | Write-Host
+              if ($banner -match "Inno Setup 7") { return $exe.FullName }
+            }
+          }
+          $iscc = Find-Iscc
+          if (-not $iscc) {
             winget install --id JRSoftware.InnoSetup --exact --scope user --silent --disable-interactivity `
               --accept-package-agreements --accept-source-agreements
+            $iscc = Find-Iscc
           }
-          if (-not (Test-Path $iscc)) {
-            Invoke-WebRequest https://jrsoftware.org/download.php/is.exe -OutFile "$env:RUNNER_TEMP\is.exe"
-            Start-Process "$env:RUNNER_TEMP\is.exe" -Wait -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/CURRENTUSER", "/NORESTART"
-          }
-          if (-not (Test-Path $iscc)) { throw "Inno Setup 7 didn't install: no $iscc" }
-          & $iscc 2>&1 | Select-Object -First 1
+          if (-not $iscc) { throw "No Inno Setup 7 found after installing it" }
           "ISCC=$iscc" >> $env:GITHUB_ENV
 
       - name: Build ClipShot.exe
