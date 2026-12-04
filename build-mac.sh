@@ -42,8 +42,8 @@ plist NSHighResolutionCapable -bool true
 plist LSMinimumSystemVersion -string "14.4"
 # With MAC_SIGN_IDENTITY set to a "Developer ID Application: …" certificate in the keychain,
 # the app is signed for notarizing: hardened runtime, a secure timestamp and the entitlements.
-# Without it the app signs itself. It runs after the first-time steps in the README, but macOS
-# asks for its permissions again after every update.
+# Without it the app signs itself: macOS then refuses it once (Privacy & Security > Open Anyway)
+# and asks for its permissions again after every update.
 if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then
     codesign --force --deep --options runtime --timestamp \
         --entitlements installer/macos.entitlements --sign "$MAC_SIGN_IDENTITY" "$APP"

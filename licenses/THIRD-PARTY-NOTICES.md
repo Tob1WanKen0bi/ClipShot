@@ -30,7 +30,8 @@ Python. To use a modified or different version of them:
 - In the Windows folder build (`build.bat` without `onefile`), the Qt libraries are separate
   files in `ClipShot\_internal\PySide6` that you can replace with compatible ones.
 - In the Mac app, they are in `ClipShot.app/Contents/Frameworks`. After replacing them, sign
-  the app again with `codesign --force --deep --sign - ClipShot.app`.
+  the app again with `codesign --force --deep --sign - ClipShot.app` (this replaces the
+  developer's signature with your own local one).
 
 If one of the source links above stops working, ask through the project's GitHub page and you
 will get the source of the version that came with your copy of ClipShot.

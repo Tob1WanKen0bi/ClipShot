@@ -188,8 +188,9 @@ Open `ClipShot-macOS-arm64.dmg` and drag ClipShot to Applications. The disk imag
 [macOS workflow](.github/workflows/macos.yml) on GitHub, or from `bash build-mac.sh` on a Mac
 with Python 3.10 or newer. A build only runs on the kind of processor it was made on.
 
-- **First start:** ClipShot isn't signed with an Apple developer ID, so macOS refuses it once.
-  Open **System Settings › Privacy & Security** and choose **Open Anyway**.
+- **First start:** ClipShot is signed with an Apple Developer ID and notarized by Apple, so macOS
+  only asks once whether to open an app from the internet. Versions before 0.1.3 weren't signed:
+  after updating from one, macOS asks for the permissions below once more.
 - **Screen recording permission:** the first capture makes macOS ask. Turn ClipShot on under
   **Privacy & Security › Screen & System Audio Recording**, then quit and reopen it. Without
   this a capture would show only the wallpaper, so ClipShot asks instead of capturing.
@@ -373,7 +374,8 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 The Windows files (`ClipShot.exe` and `ClipShot-Setup.exe`) are built from this repository by
 GitHub Actions ([windows.yml](.github/workflows/windows.yml)) and signed only after an approver
-has checked the release.
+has checked the release. The Mac app is built by the [macOS workflow](.github/workflows/macos.yml),
+signed with the developer's Apple Developer ID and notarized by Apple.
 
 - Committers and reviewers: [Tob1WanKen0bi](https://github.com/Tob1WanKen0bi)
 - Approvers: [Tob1WanKen0bi](https://github.com/Tob1WanKen0bi)
