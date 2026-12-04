@@ -441,8 +441,8 @@ if ! command -v xdotool >/dev/null 2>&1 && [ "$session" != wayland ]; then
     install_cmd xdotool
 fi
 if [ "$session" = wayland ]; then
-    say "You are in a Wayland session: screenshots work, but recording and scrolling capture need"
-    say "an X11 session."
+    say "You are in a Wayland session: screenshots and recording work (the first recording asks"
+    say "which screen to share), but scrolling capture needs an X11 session."
     case "$desktop" in
         *:KDE:*)
             say "Choose \"Plasma (X11)\" on the login screen if it's there (on Rocky 9: package"

@@ -203,6 +203,8 @@ class RecordSession(QObject):
     finished = Signal(Path)
     cancelled = Signal()
     failed = Signal(str)
+    reads_inputs = True                  # the mouse buttons and keys pressed while recording
+    grab: list[str] | None = None        # see media.record_args
 
     def __init__(self, shot: ScreenShot, local_rect: QRect, settings, ffmpeg: str,
                  parent=None) -> None:
@@ -353,10 +355,11 @@ class RecordSession(QObject):
             area = (r.x(), r.y(), r.width(), r.height())
         else:
             args = media.record_args(self.ffmpeg, self.x, self.y, self.w, self.h, self.out,
-                                     mic=self._mic(), fps=fps, system=self._system())
+                                     mic=self._mic(), fps=fps, system=self._system(), grab=self.grab)
             area = (self.x, self.y, self.w, self.h)
-        self.tracker = inputs.Tracker(area)
-        self.tracker.start()
+        if self.reads_inputs:
+            self.tracker = inputs.Tracker(area)
+            self.tracker.start()
         self._launched = time.time()
         self.proc = QProcess(self)
         self.proc.readyReadStandardError.connect(self._read_err)
@@ -444,6 +447,8 @@ class RecordSession(QObject):
             self.tracker.finish()
 
     def _save_inputs(self) -> None:
+        if self.tracker is None:
+            return
         first = self._first_frame
         if first is None or abs(first - self._launched) > 60:   # not a wall-clock time after all
             first = self._launched

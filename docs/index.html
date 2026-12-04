@@ -468,15 +468,20 @@ bash install-linux.sh</code></pre>
               <strong>Record video</strong>. <kbd>Print</kbd> belongs to Spectacle at first, so free
               it there.</p></li>
           <li><strong>Know what your session can do</strong>
-            <p>Screenshots work everywhere. Recording and scrolling capture need an X11 session:
+            <p>Screenshots and recording work everywhere. Scrolling capture needs an X11 session:
               <em>Ubuntu on Xorg</em> on Ubuntu 24.04 (the gear button on the login screen),
               <em>Plasma (X11)</em> on Rocky 9, or an X11 desktop such as Xfce. Ubuntu 25.10 and
               later, and Arch with GNOME or KDE Plasma 6.8 and later, run only on Wayland, so there
-              ClipShot takes screenshots only.</p>
+              it isn't available.</p>
             <p>Under Wayland, your first capture opens a small ClipShot window: click
               <strong>Ask</strong>, and when GNOME asks whether ClipShot may take screenshots, choose
-              <strong>Allow</strong>. Selecting a window by clicking isn't available on Linux; drag
-              around it instead.</p></li>
+              <strong>Allow</strong>. The first time you record, the desktop asks which screen to
+              share. On GNOME choose it and click <strong>Share</strong>, with <em>Remember this
+              selection</em> ticked so it doesn't ask again; on KDE Plasma click the screen, with
+              <em>Allow the application to do this without asking next time</em> ticked. Under
+              Wayland your videos don't note
+              the mouse buttons and keys you press. Selecting a window by clicking isn't available
+              on Linux; drag around it instead.</p></li>
         </ol>
       </article>
 
@@ -1053,16 +1058,23 @@ bash install-linux.sh</code></pre>
         </div>
       </details>
       <details class="card">
-        <summary>On Linux, recording says it needs X11</summary>
+        <summary>On Linux, recording asks which screen to share</summary>
         <div class="card-body">
           <p>Wayland, the default session on current desktops, doesn't let apps read the screen
-            directly. Screenshots still work there (through the desktop, or Spectacle on KDE), but
-            recording and scrolling capture need an X11 session. Log out and choose it on the login
+            directly. So ClipShot records the way video calls share a screen: the desktop asks which
+            screen to share, the first time. On GNOME choose it and click <strong>Share</strong>;
+            with <em>Remember this selection</em> ticked, it doesn't ask again. On KDE Plasma click
+            the screen; with <em>Allow the application to do this without asking next time</em>
+            ticked, it doesn't ask again. While ClipShot records, the desktop shows that the screen
+            is shared (GNOME in its top bar, Plasma with a red dot in the system tray), and stopping
+            that there stops the recording and keeps it. Wayland keeps the keys and clicks meant for other apps from ClipShot, so
+            these videos have no notes of the mouse buttons and keys you press.</p>
+          <p>Scrolling capture still needs an X11 session. Log out and choose it on the login
             screen: <strong>Ubuntu on Xorg</strong> on Ubuntu 24.04 (the gear button),
             <strong>Plasma (X11)</strong> on Rocky 9 (if it isn't offered, the package
             <code>plasma-workspace-x11</code> is missing). GNOME 49 and KDE Plasma 6.8 have no X11
             session any more, so on Ubuntu 25.10 and later and on current Arch with GNOME or KDE,
-            ClipShot only takes screenshots, unless you log in to an X11 desktop such as Xfce.</p>
+            scrolling capture isn't available, unless you log in to an X11 desktop such as Xfce.</p>
         </div>
       </details>
       <details class="card">

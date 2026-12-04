@@ -170,11 +170,12 @@ SOUND_FROM_ZERO = "aresample=first_pts=0"
 
 def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
                 mic: str | None = None, fps: int = 30, screen: int = 0,
-                system: list[str] | None = None) -> list[str]:
+                system: list[str] | None = None, grab: list[str] | None = None) -> list[str]:
     """Screen area in physical desktop pixels -> ffmpeg command line. On macOS, in pixels of
     display number `screen`: its grabber takes one whole display, and the area is cut from it.
     `system`: ffmpeg's input options for the computer's own sound (see system_sound), mixed
-    with the microphone when both are on.
+    with the microphone when both are on. `grab`: ffmpeg's input options for the picture where
+    it doesn't grab the screen itself (Wayland, see screencast); the area is already cut out.
 
     The recording is the high-quality master; exports re-encode it smaller.
     """
@@ -210,13 +211,21 @@ def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
                  "-i", f"Capture screen {screen}{audio}", "-vf", f"crop={w}:{h}:{x}:{y}"]
     else:
         display = os.environ.get("DISPLAY", ":0")
-        args += [*input_queue(ffmpeg), *probe, "-f", "x11grab",
-                 "-framerate", str(fps), "-draw_mouse", "1", "-video_size", f"{w}x{h}",
-                 "-i", f"{display}+{x},{y}"]
+        if grab:
+            # Wayland: frames from the desktop through a pipe, stamped from 0 by their count
+            # rather than with the wall clock, so the wall-clock lining up below would put the
+            # sound decades late. It is left as it was before that lining up came in.
+            args += grab
+            grabbed = False
+        else:
+            args += [*input_queue(ffmpeg), *probe, "-f", "x11grab",
+                     "-framerate", str(fps), "-draw_mouse", "1", "-video_size", f"{w}x{h}",
+                     "-i", f"{display}+{x},{y}"]
+        wall = ["-isync", "0"] if grabbed else []
         if mic:
-            args += [*input_queue(ffmpeg), "-isync", "0", "-f", "pulse", "-i", mic]
+            args += [*input_queue(ffmpeg), *wall, "-f", "pulse", "-i", mic]
         if system:
-            system = ["-isync", "0", *system]       # also the wall clock
+            system = [*wall, *system]               # also the wall clock
     if system and not IS_MAC:
         args += system
         if mic:                      # inputs: 0 the screen, 1 the microphone, 2 the computer
