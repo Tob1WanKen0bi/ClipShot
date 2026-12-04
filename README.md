@@ -149,6 +149,8 @@ Typed text counts too, so don't type passwords while recording. The notes are a 
 to the video, with the same name ending in `.keys.json`. They aren't inside the MP4, so sharing
 the video doesn't share them. Renaming or deleting a recording from the tray takes its notes
 along; in Explorer, rename or move both files. Mouse buttons only count inside the recorded area.
+Under Wayland on Linux there are no notes: Wayland keeps the keys and clicks meant for other apps
+from ClipShot.
 
 ### How captures stay editable
 
@@ -265,10 +267,10 @@ Run it again after moving the folder or updating ClipShot.
 **What works where.** Wayland, the default session on current desktops, doesn't let apps read
 the screen themselves, and GNOME 49 and Plasma 6.8 dropped their X11 sessions altogether:
 
-| Session | Screenshots | Recording, scrolling capture |
-|---|---|---|
-| X11: Ubuntu 24.04 "Ubuntu on Xorg", Rocky 9 "Plasma (X11)", Xfce, Cinnamon, MATE, i3 and other X11 desktops | yes | yes |
-| Wayland: Ubuntu 25.10 and later (GNOME only runs on Wayland), Arch with GNOME or Plasma 6.8 and later, any desktop's Wayland session | yes | no |
+| Session | Screenshots | Recording | Scrolling capture |
+|---|---|---|---|
+| X11: Ubuntu 24.04 "Ubuntu on Xorg", Rocky 9 "Plasma (X11)", Xfce, Cinnamon, MATE, i3 and other X11 desktops | yes | yes | yes |
+| Wayland: Ubuntu 24.04 and later (from 25.10 GNOME only runs on Wayland), Arch with GNOME or Plasma 6.8 and later, any desktop's Wayland session | yes | yes, the desktop asks once | no |
 
 - **Screenshots under Wayland** come from Spectacle on KDE, `grim` or `gnome-screenshot` if
   installed, and otherwise from the desktop's screenshot portal, which GNOME uses. GNOME asks once
@@ -276,9 +278,21 @@ the screen themselves, and GNOME 49 and Plasma 6.8 dropped their X11 sessions al
   first capture opens a small ClipShot window: click **Ask**, then choose **Allow** (GNOME says
   "apps" instead of ClipShot when ClipShot was started from a terminal). After **Deny**, the same
   window comes up at the next capture, and **Ask** asks again.
-- **Recording and scrolling capture** need an X11 session (`ffmpeg` with x11grab; sound via
-  PulseAudio or PipeWire) and say so under Wayland. Window detection (click to capture a window)
-  isn't available on Linux; drag a region instead.
+- **Recording** uses `ffmpeg`, with sound via PulseAudio or PipeWire. On X11 ffmpeg grabs the
+  screen itself (x11grab). Under Wayland ClipShot asks the desktop to share the screen, the way
+  video calls do: the first time you click **Record**, the desktop asks which screen to share.
+  On GNOME choose it and click **Share**; with **Remember this selection** ticked it doesn't ask
+  again. On KDE Plasma click the screen; with **Allow the application to do this without asking
+  next time** ticked, as it is at first, it doesn't ask again. While ClipShot records, the desktop
+  shows that the screen is being shared. Stopping the sharing there (in GNOME's top bar, or
+  **End** under the red dot in Plasma's system tray) stops the recording and keeps it. This needs
+  PipeWire and the desktop's portal (`xdg-desktop-portal` with the GNOME, KDE or wlroots backend),
+  which these desktops have anyway. Under Wayland a recording has no notes of the mouse buttons
+  and keys pressed (see [Videos](#videos)). The frame around the area and the bar with **Stop**
+  are X11 windows, shown through XWayland, because Wayland lets no app place its windows; without
+  XWayland the frame is left out and the bar is an ordinary window.
+- **Scrolling capture** needs an X11 session and says so under Wayland. Window detection (click
+  to capture a window) isn't available on Linux; drag a region instead.
 - **Keyboard shortcuts:** Linux has no global hotkey API, so the menu entry has actions instead:
   Capture, Capture previous area, Scrolling capture and Record video. A running ClipShot picks
   the action up; pressing the video shortcut again stops a recording. The actions are also in the

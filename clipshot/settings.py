@@ -170,6 +170,13 @@ class Settings:
     def record_fps(self, value: int) -> None:
         self._set("record_fps", int(value))
 
+    def screen_permission(self, screen: str) -> str:
+        """Wayland: what the desktop gave to share this screen again without asking."""
+        return self._get(f"screen_permission/{screen}", "")
+
+    def set_screen_permission(self, screen: str, token: str) -> None:
+        self._set(f"screen_permission/{screen}", token)
+
     @property
     def mic_device(self) -> str:
         """Microphone name as ffmpeg lists it; empty means the first one found."""

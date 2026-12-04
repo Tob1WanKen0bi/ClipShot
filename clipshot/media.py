@@ -165,11 +165,12 @@ def input_queue(ffmpeg: str, packets: int = 512) -> list[str]:
 
 def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
                 mic: str | None = None, fps: int = 30, screen: int = 0,
-                system: list[str] | None = None) -> list[str]:
+                system: list[str] | None = None, grab: list[str] | None = None) -> list[str]:
     """Screen area in physical desktop pixels -> ffmpeg command line. On macOS, in pixels of
     display number `screen`: its grabber takes one whole display, and the area is cut from it.
     `system`: ffmpeg's input options for the computer's own sound (see system_sound), mixed
-    with the microphone when both are on.
+    with the microphone when both are on. `grab`: ffmpeg's input options for the picture where
+    it doesn't grab the screen itself (Wayland, see screencast); the area is already cut out.
 
     The recording is the high-quality master; exports re-encode it smaller.
     """
@@ -190,8 +191,8 @@ def record_args(ffmpeg: str, x: int, y: int, w: int, h: int, out: Path,
                  "-i", f"Capture screen {screen}{audio}", "-vf", f"crop={w}:{h}:{x}:{y}"]
     else:
         display = os.environ.get("DISPLAY", ":0")
-        args += [*input_queue(ffmpeg), "-f", "x11grab", "-framerate", str(fps),
-                 "-draw_mouse", "1", "-video_size", f"{w}x{h}", "-i", f"{display}+{x},{y}"]
+        args += grab or [*input_queue(ffmpeg), "-f", "x11grab", "-framerate", str(fps),
+                         "-draw_mouse", "1", "-video_size", f"{w}x{h}", "-i", f"{display}+{x},{y}"]
         if mic:
             args += [*input_queue(ffmpeg), "-f", "pulse", "-i", mic]
     if system and not IS_MAC:

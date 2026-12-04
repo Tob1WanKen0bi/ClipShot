@@ -359,7 +359,7 @@ class ClipShot(QObject):
         if mode == "scroll" and is_wayland():
             # every frame would go through Spectacle and co., far too slow to follow scrolling
             QMessageBox.information(self._visible_editor(), "ClipShot", "Scrolling capture needs an X11 "
-                                    "session; under Wayland only screenshots work. On KDE, "
+                                    "session; under Wayland, screenshots and recording work. On KDE, "
                                     "choose \"Plasma (X11)\" on the login screen.")
             return
         ed = self.editor
@@ -396,10 +396,12 @@ class ClipShot(QObject):
 
     def _can_record(self) -> bool:
         if is_wayland():
-            QMessageBox.information(self._visible_editor(), "ClipShot", "Screen recording needs an X11 session; "
-                                    "it does not work under Wayland yet. On KDE, choose "
-                                    "\"Plasma (X11)\" on the login screen.")
-            return False
+            from . import screencast
+            reason = screencast.unavailable()
+            if reason:
+                QMessageBox.information(self._visible_editor(), "ClipShot",
+                                        f"Screen recording isn't possible in this session. {reason}")
+                return False
         # no ffmpeg yet: offer to download it, then go on recording
         return ffmpeg_setup.ensure_ffmpeg(self.settings, self._visible_editor(),
                                           "record videos") is not None
@@ -494,7 +496,10 @@ class ClipShot(QObject):
         self._session = None
         try:
             ffmpeg = media.find_ffmpeg(self.settings.ffmpeg_path)
-            self._recorder = RecordSession(shot, rect, self.settings, ffmpeg, self)
+            record = RecordSession
+            if is_wayland():
+                from .wayland_recorder import Recorder as record
+            self._recorder = record(shot, rect, self.settings, ffmpeg, self)
             self._recorder.finished.connect(self._on_recorded)
             self._recorder.cancelled.connect(self._on_cancel)
             self._recorder.failed.connect(self._on_record_failed)
