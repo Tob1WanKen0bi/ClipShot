@@ -38,8 +38,8 @@ jobs:
           function Find-Iscc {
             $places = "$env:LOCALAPPDATA\Programs", $env:ProgramFiles, ${env:ProgramFiles(x86)}
             foreach ($exe in Get-ChildItem $places -Filter ISCC.exe -Recurse -Depth 2 -ErrorAction SilentlyContinue) {
-              $banner = (& $exe.FullName 2>&1 | Select-Object -First 1) -join ""
-              "found $($exe.FullName): $banner" | Write-Host
+              $banner = (& $exe.FullName 2>&1 | Out-String)
+              "found $($exe.FullName)" | Write-Host
               if ($banner -match "Inno Setup 7") { return $exe.FullName }
             }
           }
