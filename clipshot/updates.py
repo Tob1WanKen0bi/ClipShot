@@ -145,9 +145,12 @@ def clean_up() -> None:
 
 # ------------------------------------------------------------ checking
 class Checker(QObject):
-    """Asks GitHub once for the latest release. found(release) when it is newer than this copy;
-    no connection, a slow one or an answer it can't read: nothing at all."""
+    """Asks GitHub once for the latest release. found(release) when it is newer than this copy.
+    Otherwise nothing(why): "" when this copy is the newest, else what went wrong (no connection,
+    a slow one, an answer it can't read). Starting at sign-in listens only for found; the button
+    in Settings shows either."""
     found = Signal(dict)
+    nothing = Signal(str)
 
     def __init__(self, parent=None, url: str | None = None) -> None:
         super().__init__(parent)
@@ -157,6 +160,7 @@ class Checker(QObject):
 
     def start(self) -> None:
         if not self.url:
+            self.nothing.emit("This copy of ClipShot doesn't look for updates.")
             return
         _use_system_proxy()
         self.net = QNetworkAccessManager(self)
@@ -173,14 +177,19 @@ class Checker(QObject):
             return
         reply.deleteLater()
         if reply.error() != QNetworkReply.NoError:
+            self.nothing.emit("ClipShot couldn't reach GitHub. Check the internet connection and "
+                              "try again later.")
             return
         try:
             release = json.loads(bytes(reply.readAll()).decode("utf-8"))
         except ValueError:
+            self.nothing.emit("GitHub's answer couldn't be read. Try again later.")
             return
         if isinstance(release, dict) and not release.get("draft") \
                 and not release.get("prerelease") and is_newer(str(release.get("tag_name", ""))):
             self.found.emit(release)
+        else:
+            self.nothing.emit("")
 
 
 # ------------------------------------------------------------ installing

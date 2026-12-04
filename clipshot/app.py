@@ -284,7 +284,11 @@ class ClipShot(QObject):
                 or self._countdown is not None:
             QTimer.singleShot(60_000, lambda: self._offer_update(release))   # not mid-capture
             return
-        dlg = updates.UpdateDialog(release, self._visible_editor())
+        self._show_update(release, self._visible_editor())
+
+    def _show_update(self, release: dict, parent) -> None:
+        """Also from Check now in Settings (parent): installing quits ClipShot, Settings too."""
+        dlg = updates.UpdateDialog(release, parent)
         dlg.exec()
         if dlg.choice == "skip":
             self.settings.skipped_update = str(release.get("tag_name", ""))
@@ -302,6 +306,7 @@ class ClipShot(QObject):
 
     def show_settings(self) -> None:
         dlg = SettingsDialog(self.settings, self._visible_editor())
+        dlg.update_found.connect(lambda release: self._show_update(release, dlg))
         if dlg.exec():
             theme.apply(self.settings.theme)
             self.register_hotkeys()

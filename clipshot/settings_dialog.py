@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from PySide6.QtCore import Signal
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
                                QFormLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit,
@@ -22,9 +23,12 @@ def _row(*widgets) -> QWidget:
 
 
 class SettingsDialog(QDialog):
+    update_found = Signal(dict)      # Check now found a newer release: the app offers it
+
     def __init__(self, settings, parent=None) -> None:
         super().__init__(parent)
         self.settings = settings
+        self._checker = None
         self.setWindowTitle("ClipShot settings")
         self.setMinimumWidth(560)
         form = QFormLayout(self)
@@ -100,14 +104,27 @@ class SettingsDialog(QDialog):
         self.minimized.setToolTip("Turn off to open the editor every time you start ClipShot")
         self.startup = QCheckBox("Start ClipShot when I sign in")
         self.startup.setChecked(settings.start_with_os)
-        self.updates = None
+        for cb in (self.clip, self.editor, self.autosave, self.autoscroll, self.minimized,
+                   self.startup):
+            form.addRow("", cb)
+        self.updates = self.check_now = self.update_status = None
         if updates.RELEASES and updates.how():
             self.updates = QCheckBox("Check for updates when ClipShot starts")
             self.updates.setChecked(settings.check_updates)
-        for cb in (self.clip, self.editor, self.autosave, self.autoscroll, self.minimized,
-                   self.startup, self.updates):
-            if cb is not None:
-                form.addRow("", cb)
+            self.check_now = QPushButton("Check now")
+            self.check_now.setToolTip("Ask GitHub now whether there is a newer ClipShot")
+            self.check_now.setAutoDefault(False)
+            self.check_now.clicked.connect(self._check_now)
+            self.update_status = QLabel(f"This is ClipShot {updates.__version__}.")
+            self.update_status.setWordWrap(True)
+            self.update_status.setStyleSheet("color:gray;")
+            form.addRow("", self.updates)
+            row = QWidget()
+            lay = QHBoxLayout(row)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.addWidget(self.update_status, 1)
+            lay.addWidget(self.check_now)
+            form.addRow("", row)
 
         # --- pen tablet (Windows reads tablets either through Windows Ink or the driver)
         self.tablet = None
@@ -220,6 +237,25 @@ class SettingsDialog(QDialog):
         self.mic.setCurrentIndex(max(0, self.mic.findData(current)))
         self.mic.setToolTip("Turn recording sound on or off with the Microphone box on the "
                             "recording bar")
+
+    def _check_now(self) -> None:
+        self.check_now.setEnabled(False)
+        self.update_status.setText("Asking GitHub for the newest version …")
+        self._checker = updates.Checker(self)
+        self._checker.found.connect(self._update_found)
+        self._checker.nothing.connect(self._no_update)
+        self._checker.start()
+
+    def _update_found(self, release: dict) -> None:
+        self.check_now.setEnabled(True)
+        version = str(release.get("tag_name", "")).lstrip("vV")
+        self.update_status.setText(f"ClipShot {version} is available. You have {updates.__version__}.")
+        self.update_found.emit(release)      # asked for: shown even if it was skipped before
+
+    def _no_update(self, problem: str) -> None:
+        self.check_now.setEnabled(True)
+        self.update_status.setText(problem or f"ClipShot {updates.__version__} is the newest "
+                                               "version.")
 
     def accept(self) -> None:
         s = self.settings

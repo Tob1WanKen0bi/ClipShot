@@ -343,10 +343,11 @@ or settings anywhere. It only goes online for these:
 
 - **ffmpeg**, only after you agree to the download (see [Run](#run)): from gyan.dev on Windows,
   from GitHub on Linux, from ffmpeg.martin-riedl.de on macOS.
-- **Updates**, if this copy checks for them (**Check for updates when ClipShot starts** in
-  Settings): a few seconds after it starts, ClipShot asks GitHub (`api.github.com`) for the
-  newest release. Nothing is sent but the request itself, so GitHub sees your IP address, as with
-  any website. An update is only downloaded when you click **Install**.
+- **Updates**: a few seconds after it starts, if **Check for updates when ClipShot starts** is on
+  in Settings, and whenever you click **Check now** there, ClipShot asks GitHub
+  (`api.github.com`) for the newest release. Nothing is sent but the request itself, so GitHub
+  sees your IP address, as with any website. An update is only downloaded when you click
+  **Install**.
 
 Those sites see your IP address and handle it under their own privacy policies. Everything else
 stays on your computer:

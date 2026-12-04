@@ -391,7 +391,10 @@ def test_recording():
                             capture_output=True, text=True).stderr
     note(frames.strip().splitlines()[-2] if len(frames.strip().splitlines()) > 1 else frames)
     still = OUT / "recording_frame.png"
-    subprocess.run([ffmpeg_path, "-hide_banner", "-loglevel", "error", "-y", "-ss", "1", "-i", str(video),
+    # a frame from before the panel changes: ffmpeg can take 2 s to start, and the change comes
+    # 2.5 s after recording was asked for, so a fixed second in could already be after it
+    at = max(0.1, (changed - first) / 2) if first else 1
+    subprocess.run([ffmpeg_path, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{at:.2f}", "-i", str(video),
                     "-frames:v", "1", str(still)], check=False)
     frame = QImage(str(still))
     ok(not frame.isNull() and frame.width() == 400, "a frame of it can be read")
@@ -850,6 +853,7 @@ def test_settings():
     dlg = SettingsDialog(settings_store)
     ok(dlg.hk_capture.isVisibleTo(dlg), "Settings shows the hotkeys")
     ok(dlg.tablet is None, "and no Windows tablet choice")
+    ok(dlg.check_now is not None and dlg.check_now.isVisibleTo(dlg), "and a button to check for updates now")
     dlg.show()
     wait(500)
     dlg.grab().save(str(OUT / "settings.png"))
