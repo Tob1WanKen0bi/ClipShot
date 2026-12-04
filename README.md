@@ -366,6 +366,21 @@ Screen recordings and the microphone only run while the recording bar shows, and
 start them. If you record other people, for example in a call, ask them first: in many countries
 recording someone's voice without consent is against the law.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
+
+The Windows files (`ClipShot.exe` and `ClipShot-Setup.exe`) are built from this repository by
+GitHub Actions ([windows.yml](.github/workflows/windows.yml)) and signed only after an approver
+has checked the release.
+
+- Committers and reviewers: [Tob1WanKen0bi](https://github.com/Tob1WanKen0bi)
+- Approvers: [Tob1WanKen0bi](https://github.com/Tob1WanKen0bi)
+
+Privacy: ClipShot goes online only for what [Network and privacy](#network-and-privacy) lists,
+and the [privacy policy](https://clipshot.mucho-bueno.com/legal.html#privacy) covers the website.
+
 ## License
 
 Copyright © 2026 Tob1WanKen0bi

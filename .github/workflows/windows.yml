@@ -1,0 +1,132 @@
+# Builds ClipShot for Windows on GitHub's machines: ClipShot.exe and ClipShot-Setup.exe.
+# SignPath Foundation signs only what GitHub built from this repository, so the Windows release
+# files come from here.
+#
+# Signing starts once SignPath is set up: the repository variable SIGNPATH_ORGANIZATION_ID and
+# the secret SIGNPATH_API_TOKEN (Settings > Secrets and variables > Actions). ClipShot.exe is
+# signed first, so the installer carries the signed program, and then the installer. Without
+# them, both files stay unsigned and the run still passes.
+name: Windows
+
+on:
+  push:
+    branches: [macos]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read       # SignPath reads the uploaded files through GitHub
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+      PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG || 'ClipShot' }}
+      POLICY: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Inno Setup 7
+        shell: pwsh
+        run: |
+          $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe"
+          if (Get-Command winget -ErrorAction SilentlyContinue) {
+            winget install --id JRSoftware.InnoSetup --exact --scope user --silent --disable-interactivity `
+              --accept-package-agreements --accept-source-agreements
+          }
+          if (-not (Test-Path $iscc)) {
+            Invoke-WebRequest https://jrsoftware.org/download.php/is.exe -OutFile "$env:RUNNER_TEMP\is.exe"
+            Start-Process "$env:RUNNER_TEMP\is.exe" -Wait -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/CURRENTUSER", "/NORESTART"
+          }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup 7 didn't install: no $iscc" }
+          & $iscc 2>&1 | Select-Object -First 1
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+
+      - name: Build ClipShot.exe
+        shell: cmd
+        run: call build.bat onefile < NUL
+
+      - name: Check it was built
+        shell: pwsh
+        run: |
+          $exe = Get-Item dist\ClipShot.exe
+          if ($exe.Length -lt 30MB) { throw "dist\ClipShot.exe is only $($exe.Length) bytes" }
+          "$($exe.Name): $($exe.Length) bytes"
+
+      - name: Upload ClipShot.exe for signing
+        id: exe
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-exe
+          path: dist/ClipShot.exe
+          retention-days: 1
+
+      - name: Sign ClipShot.exe
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.PROJECT }}
+          signing-policy-slug: ${{ env.POLICY }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_EXE_CONFIG || 'exe' }}
+          github-artifact-id: ${{ steps.exe.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600     # each release is approved by hand
+          output-artifact-directory: signed-exe
+
+      - name: Use the signed ClipShot.exe
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: Copy-Item signed-exe\ClipShot.exe dist\ClipShot.exe -Force
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          & $env:ISCC /Q installer\clipshot.iss
+          if ($LASTEXITCODE) { throw "Building the installer failed" }
+
+      - name: Upload the installer for signing
+        id: setup
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-setup
+          path: dist/ClipShot-Setup.exe
+          retention-days: 1
+
+      - name: Sign the installer
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.PROJECT }}
+          signing-policy-slug: ${{ env.POLICY }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_SETUP_CONFIG || 'installer' }}
+          github-artifact-id: ${{ steps.setup.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-setup
+
+      - name: Use the signed installer
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: Copy-Item signed-setup\ClipShot-Setup.exe dist\ClipShot-Setup.exe -Force
+
+      # what goes into a release: download it from the run's page
+      - name: Upload the Windows files
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipShot-Windows
+          path: |
+            dist/ClipShot.exe
+            dist/ClipShot-Setup.exe
+          retention-days: 7
