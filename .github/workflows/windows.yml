@@ -51,6 +51,7 @@ jobs:
           }
           if (-not $iscc) { throw "No Inno Setup 7 found after installing it" }
           "ISCC=$iscc" >> $env:GITHUB_ENV
+          exit 0     # ISCC without a script ends with an error code, which would fail this step
 
       - name: Build ClipShot.exe
         shell: cmd
