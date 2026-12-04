@@ -1,5 +1,15 @@
 # Builds and tests ClipShot on GitHub's Mac machines. Mac minutes use up a private repository's
 # free allowance quickly, so it only runs on the macos branch, or when started by hand.
+#
+# Signing with an Apple Developer ID and notarizing start once these repository secrets are set
+# (Settings > Secrets and variables > Actions):
+#   MACOS_CERTIFICATE           the "Developer ID Application" certificate with its private key,
+#                               exported from Keychain Access as .p12, then: base64 -i cert.p12
+#   MACOS_CERTIFICATE_PASSWORD  the password given when exporting it
+#   APPLE_API_KEY               an App Store Connect API key (.p8, role Developer): base64 -i key.p8
+#   APPLE_API_KEY_ID            its key ID
+#   APPLE_API_ISSUER            the issuer ID shown above the list of keys
+# Without them the app signs itself as before and the run still passes.
 name: macOS
 
 on:
@@ -13,13 +23,38 @@ permissions:
 jobs:
   build:
     runs-on: macos-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
+    env:
+      SIGN: ${{ secrets.MACOS_CERTIFICATE != '' }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Put the Developer ID certificate in a keychain of its own
+        if: env.SIGN == 'true'
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          PASS="$(uuidgen)"
+          security create-keychain -p "$PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$PASS" "$KEYCHAIN"
+          echo "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$CERTIFICATE_PASSWORD" \
+            -f pkcs12 -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$PASS" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" |
+                      sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)"
+          [ -n "$IDENTITY" ] || { echo "No Developer ID Application certificate in MACOS_CERTIFICATE" >&2; exit 1; }
+          echo "Signing as $IDENTITY"
+          echo "MAC_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
 
       - name: Build the app and the disk image
         run: bash build-mac.sh
@@ -28,6 +63,29 @@ jobs:
         # a crash prints where each thread was
         run: .venv-mac/bin/python -X faulthandler tests/test_macos.py
         timeout-minutes: 8
+
+      # Apple checks the disk image and the app in it for malware, usually within minutes; the
+      # ticket stapled to the image lets Gatekeeper open it without asking, even offline.
+      - name: Notarize the disk image
+        if: env.SIGN == 'true'
+        env:
+          API_KEY: ${{ secrets.APPLE_API_KEY }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          echo "$API_KEY" | base64 --decode > "$RUNNER_TEMP/key.p8"
+          for dmg in dist/*.dmg; do
+            xcrun notarytool submit "$dmg" --key "$RUNNER_TEMP/key.p8" --key-id "$API_KEY_ID" \
+              --issuer "$API_ISSUER" --wait --timeout 30m --output-format json | tee notarized.json
+            id="$(python3 -c 'import json; print(json.load(open("notarized.json"))["id"])')"
+            if ! grep -q '"status" *: *"Accepted"' notarized.json; then
+              xcrun notarytool log "$id" --key "$RUNNER_TEMP/key.p8" --key-id "$API_KEY_ID" --issuer "$API_ISSUER"
+              exit 1
+            fi
+            xcrun stapler staple "$dmg"
+            spctl --assess --type open --context context:primary-signature -v "$dmg"
+          done
+          rm "$RUNNER_TEMP/key.p8"
 
       - name: Show where the test or the app crashed
         if: failure()

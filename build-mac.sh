@@ -40,9 +40,16 @@ plist CFBundleVersion -string "$VERSION"
 plist NSMicrophoneUsageDescription -string "ClipShot records your microphone when you tick Microphone on the recording bar."
 plist NSHighResolutionCapable -bool true
 plist LSMinimumSystemVersion -string "14.4"
-# Without an Apple developer ID the app signs itself. It runs after the first-time steps in the
-# README, but macOS asks for its permissions again after every update.
-codesign --force --deep --sign - "$APP"
+# With MAC_SIGN_IDENTITY set to a "Developer ID Application: …" certificate in the keychain,
+# the app is signed for notarizing: hardened runtime, a secure timestamp and the entitlements.
+# Without it the app signs itself. It runs after the first-time steps in the README, but macOS
+# asks for its permissions again after every update.
+if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then
+    codesign --force --deep --options runtime --timestamp \
+        --entitlements installer/macos.entitlements --sign "$MAC_SIGN_IDENTITY" "$APP"
+else
+    codesign --force --deep --sign - "$APP"
+fi
 
 ARCH="$(uname -m)"
 STAGE=dist/dmg
@@ -55,5 +62,6 @@ DMG="dist/ClipShot-macOS-$ARCH.dmg"
 rm -f "$DMG"
 hdiutil create -quiet -volname ClipShot -srcfolder "$STAGE" -format UDZO "$DMG"
 rm -rf "$STAGE"
+[ -z "${MAC_SIGN_IDENTITY:-}" ] || codesign --force --timestamp --sign "$MAC_SIGN_IDENTITY" "$DMG"
 echo
 echo "Done: $APP and $DMG"

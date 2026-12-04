@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What ClipShot.app may still do under the hardened runtime that notarizing requires. Used
+     only when build-mac.sh signs with an Apple Developer ID. -->
+<plist version="1.0">
+<dict>
+    <!-- the keyboard shortcut and window lookups call back into Python through ctypes -->
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    <!-- recording with Microphone ticked; without this macOS gives ffmpeg silence -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+</dict>
+</plist>
