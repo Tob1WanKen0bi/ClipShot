@@ -179,7 +179,7 @@ ClipShot isn't signed, so Windows may warn you first: choose **More info**, then
   example on a USB stick, and double-click it; it needs no installing.
 - **Building:** `build.bat installer` builds `dist\ClipShot.exe`, then `dist\ClipShot-Setup.exe`
   from [installer/clipshot.iss](installer/clipshot.iss). It needs
-  [Inno Setup 7](https://jrsoftware.org/isinfo.php): `winget install JRSoftware.InnoSetup`, or
+  [Inno Setup 7](https://jrsoftware.org/isinfo.php): `winget install JRSoftware.InnoSetup.7`, or
   its installer from the website (installing it for yourself only is enough).
 
 ## macOS

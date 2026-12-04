@@ -45,7 +45,7 @@ jobs:
           }
           $iscc = Find-Iscc
           if (-not $iscc) {
-            winget install --id JRSoftware.InnoSetup --exact --scope user --silent --disable-interactivity `
+            winget install --id JRSoftware.InnoSetup.7 --exact --scope user --silent --disable-interactivity `
               --accept-package-agreements --accept-source-agreements
             $iscc = Find-Iscc
           }
