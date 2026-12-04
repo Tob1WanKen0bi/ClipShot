@@ -53,9 +53,19 @@ jobs:
           "ISCC=$iscc" >> $env:GITHUB_ENV
           exit 0     # ISCC without a script ends with an error code, which would fail this step
 
+      # build.bat would make .venv with "py -3", the newest Python on GitHub's machine, not the
+      # one set up above; ClipShot.exe then carries another Python than the builds made here
+      - name: Make .venv with Python 3.12
+        run: python -m venv .venv
+
       - name: Build ClipShot.exe
         shell: cmd
         run: call build.bat onefile < NUL
+
+      - name: Check it carries Python 3.12
+        shell: pwsh
+        run: |
+          .venv\Scripts\python.exe -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version"
 
       - name: Check it was built
         shell: pwsh

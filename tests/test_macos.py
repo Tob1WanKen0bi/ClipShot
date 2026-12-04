@@ -1143,6 +1143,21 @@ def test_update_install():
     finally:
         updates.how, updates.target = real_how, real_target
     ok(not old.exists(), "which removes it")
+    from clipshot.app import relaunch_environment
+    leaked = {"_PYI_APPLICATION_HOME_DIR": "/gone", "_PYI_ARCHIVE_FILE": str(app), "_PYI_PARENT_PROCESS_LEVEL": "1"}
+    real_env = dict(os.environ)
+    os.environ.update(leaked)
+    try:
+        env = relaunch_environment()
+    finally:
+        os.environ.clear()
+        os.environ.update(real_env)
+    ok(not any(k in env for k in leaked) and env.get("PYINSTALLER_RESET_ENVIRONMENT") == "1"
+       and env.get("PATH") == os.environ.get("PATH"),
+       "the new copy starts without the old copy's PyInstaller variables")
+    r = subprocess.run([str(app / "Contents" / "MacOS" / "ClipShot"), "--help"], env=env,
+                       capture_output=True, text=True, timeout=60)
+    ok(r.returncode == 0, "and starts with what is left")
     shutil.rmtree(apps, ignore_errors=True)
 
 

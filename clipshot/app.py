@@ -9,7 +9,7 @@ import time
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QProcess, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QImage
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (QApplication, QDialog, QMenu, QMenuBar, QMessageBox,
@@ -39,6 +39,30 @@ def _server_name() -> str:
 
 
 SERVER_NAME = _server_name()
+
+
+def relaunch_environment() -> dict[str, str]:
+    """The environment for the copy started after an update. A one-file build passes its own
+    PyInstaller variables on, and a new ClipShot.exe at the same path would take itself for a
+    part of the old one: it would look for its Python in the old copy's temporary folder, which
+    holds another version or is already gone ("Failed to load Python DLL")."""
+    env = {k: v for k, v in os.environ.items()
+           if not k.upper().startswith(("_PYI_", "_MEIPASS"))}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
+
+
+def relaunch(program: str, args: list[str]) -> bool:
+    proc = QProcess()
+    proc.setProgram(program)
+    proc.setArguments(args)
+    env = QProcessEnvironment()
+    for key, value in relaunch_environment().items():
+        env.insert(key, value)
+    proc.setProcessEnvironment(env)
+    return bool(proc.startDetached())
+
+
 HOTKEY_CAPTURE, HOTKEY_SCROLL, HOTKEY_VIDEO, HOTKEY_PREVIOUS = 1, 2, 3, 4
 
 
@@ -294,7 +318,7 @@ class ClipShot(QObject):
             self.settings.skipped_update = str(release.get("tag_name", ""))
         elif dlg.choice == "restart" and dlg.relaunch is not None:
             program, args = dlg.relaunch
-            start_new = lambda: QProcess.startDetached(program, args)    # noqa: E731
+            start_new = lambda: relaunch(program, args)    # noqa: E731
             self.qapp.aboutToQuit.connect(start_new)
             if not self.quit():           # an unsaved capture kept the editor open
                 self.qapp.aboutToQuit.disconnect(start_new)
