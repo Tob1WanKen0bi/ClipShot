@@ -799,7 +799,6 @@ def test_editor():
         else:
             chosen = None
         ok(chosen is None, "dragging a rectangle selects, and with ⌘ it deselects")
-        from clipshot.editor.items import StrokeItem
         ink = StrokeItem(QColor("#000000"), 6, pressure=True)
         for i in range(400):
             ink.add_point(QPointF(10 + i, 60 + 40 * math.sin(i / 25)), 0.5 + 0.3 * math.sin(i / 40))
