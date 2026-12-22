@@ -452,7 +452,6 @@ td .muted, .muted { color: var(--muted); }
 
 /* settings */
 .settings-layout { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 44px; align-items: start; }
-.settings-layout .shot { position: sticky; top: 92px; }
 dl.settings { margin: 0; }
 dl.settings dt { font-weight: 650; margin-top: 18px; }
 dl.settings dt:first-child { margin-top: 0; }
@@ -461,7 +460,7 @@ dl.settings dd { margin: 3px 0 0; color: var(--muted); }
        background: var(--bg-alt); border: 1px solid var(--border); color: var(--muted); vertical-align: 0.12em; margin-left: 6px; }
 @media (max-width: 900px) {
   .settings-layout { grid-template-columns: minmax(0, 1fr); }
-  .settings-layout .shot { position: static; max-width: 460px; }
+  .settings-layout .shot { max-width: 460px; }
 }
 
 /* faq */

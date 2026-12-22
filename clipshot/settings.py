@@ -9,10 +9,17 @@ from pathlib import Path
 
 from PySide6.QtCore import QRect, QSettings, QStandardPaths
 
+from .shortcuts import SHORTCUTS
+
 RUN_KEY = r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run"
 MAC_AGENT = "io.github.tob1wanken0bi.clipshot"
 DEFAULT_PATTERN = "ClipShot_%Y-%m-%d_%H-%M-%S"
 OLD_DEFAULT_PATTERN = "Snap_%Y-%m-%d_%H-%M-%S"
+# what works in every program: the default on Windows, and on a Mac
+HOTKEYS = {"hotkey_capture": ("Print", "Ctrl+Shift+1"),
+           "hotkey_previous": ("Ctrl+Shift+Print", "Ctrl+Shift+2"),
+           "hotkey_scroll": ("Ctrl+Print", "Ctrl+Shift+7"),
+           "hotkey_video": ("Shift+Print", "Ctrl+Shift+8")}
 RECORD_FPS = (30, 25, 24)        # frames per second a recording can have; the first is the default
 
 
@@ -30,14 +37,30 @@ class Settings:
     def _get(self, key: str, default, typ=str):
         return self._s.value(key, default, type=typ)
 
-    def _hotkey(self, key: str, default: str, mac: str) -> str:
+    def _hotkey(self, key: str) -> str:
         # Linux has no global hotkey API: shortcuts are set in the desktop (KDE System
         # Settings › Shortcuts) for the menu entry's actions, so none are shown here.
         # A Mac has no Print key. In Qt there, "Ctrl" means Command: these are ⌘⇧1, 2, 7 and 8,
         # around the 3 to 6 macOS uses for its own screenshots.
+        windows, mac = HOTKEYS[key]
         if sys.platform == "darwin":
             return self._get(key, mac)
-        return self._get(key, default) if sys.platform == "win32" else ""
+        return self._get(key, windows) if sys.platform == "win32" else ""
+
+    def shortcut(self, name: str) -> list[str]:
+        """The keys of one of the editor's shortcuts; none if it was cleared."""
+        if not self._s.contains(f"shortcut_{name}"):
+            return list(SHORTCUTS[name].defaults)
+        key = self._get(f"shortcut_{name}", "")
+        return [key] if key else []
+
+    def set_shortcut(self, name: str, key: str) -> None:
+        # only what differs is stored, so the others follow a later version's defaults
+        if key != SHORTCUTS[name].defaults[0]:
+            self._set(f"shortcut_{name}", key)
+        elif self._s.contains(f"shortcut_{name}"):
+            self._s.remove(f"shortcut_{name}")
+            self._s.sync()
 
     def _set(self, key: str, value) -> None:
         self._s.setValue(key, value)
@@ -139,7 +162,7 @@ class Settings:
 
     @property
     def hotkey_video(self) -> str:
-        return self._hotkey("hotkey_video", "Shift+Print", "Ctrl+Shift+8")
+        return self._hotkey("hotkey_video")
 
     @hotkey_video.setter
     def hotkey_video(self, value: str) -> None:
@@ -218,7 +241,7 @@ class Settings:
 
     @property
     def hotkey_capture(self) -> str:
-        return self._hotkey("hotkey_capture", "Print", "Ctrl+Shift+1")
+        return self._hotkey("hotkey_capture")
 
     @hotkey_capture.setter
     def hotkey_capture(self, value: str) -> None:
@@ -226,7 +249,7 @@ class Settings:
 
     @property
     def hotkey_scroll(self) -> str:
-        return self._hotkey("hotkey_scroll", "Ctrl+Print", "Ctrl+Shift+7")
+        return self._hotkey("hotkey_scroll")
 
     @hotkey_scroll.setter
     def hotkey_scroll(self, value: str) -> None:
@@ -234,7 +257,7 @@ class Settings:
 
     @property
     def hotkey_previous(self) -> str:
-        return self._hotkey("hotkey_previous", "Ctrl+Shift+Print", "Ctrl+Shift+2")
+        return self._hotkey("hotkey_previous")
 
     @hotkey_previous.setter
     def hotkey_previous(self, value: str) -> None:

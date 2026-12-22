@@ -51,7 +51,6 @@ class Timeline(QWidget):
         self.setMinimumHeight(40)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("Click to jump · drag the bars at the ends to trim, or press [ and ]")
 
     def set_duration(self, ms: int) -> None:
         self.duration = max(0, ms)
@@ -224,7 +223,6 @@ class VideoPage(QWidget):
         self.play = QToolButton()
         self.play.setIconSize(QSize(22, 22))
         self.play.setAutoRaise(True)
-        self.play.setToolTip("Play / pause (Space)\n← → one frame · Shift+← → one second")
         self.play.clicked.connect(self.toggle_play)
         self.timeline = Timeline()
         self.timeline.seek.connect(self._seek)
@@ -240,20 +238,18 @@ class VideoPage(QWidget):
         row2 = QHBoxLayout()
         self.trim_label = HintLabel()
         self.trim_label.setStyleSheet("color:gray;")
-        set_in = QPushButton("[  Start here")
-        set_in.setToolTip("Make the frame on screen the first frame of the export ( [ )")
+        self.set_in = set_in = QPushButton()          # their texts: show_keys
         set_in.clicked.connect(self.set_in_here)
-        set_out = QPushButton("End here  ]")
-        set_out.setToolTip("Make the frame on screen the last frame of the export ( ] )")
+        self.set_out = set_out = QPushButton()
         set_out.clicked.connect(self.set_out_here)
-        reset = QPushButton("Reset trim")
-        reset.clicked.connect(self._reset_trim)
+        self.reset = reset = QPushButton()
+        reset.clicked.connect(self.reset_trim)
         self.crop_btn = QPushButton("Crop…")
         self.crop_btn.setToolTip("Choose the part of the picture the exports keep")
         self.crop_btn.clicked.connect(self.choose_crop)
         self.crop_btn.setEnabled(self.player is not None)
         for w in (set_in, set_out, reset, self.crop_btn):
-            w.setFocusPolicy(Qt.NoFocus)      # keep Space / arrows / [ ] for the player
+            w.setFocusPolicy(Qt.NoFocus)      # keep Space and the arrows for the player
         row2.addWidget(set_in)
         row2.addWidget(set_out)
         row2.addWidget(reset)
@@ -355,6 +351,26 @@ class VideoPage(QWidget):
         if self.controls.direction() != direction:
             self.controls.setDirection(direction)
             self.layout().activate()           # now, not after a frame with overlapping rows
+
+    def show_keys(self, keys: dict[str, str]) -> None:
+        """Name the shortcuts, as they are set now, on the buttons and in the tips."""
+        for b, name, text, tip in (
+                (self.set_in, "trim_in", "Start here",
+                 "Make the frame on screen the first frame of the export"),
+                (self.set_out, "trim_out", "End here",
+                 "Make the frame on screen the last frame of the export"),
+                (self.reset, "trim_reset", "Reset trim", "Export the whole recording again")):
+            key = keys[name]
+            b.setText(f"{text} ({key})" if len(key) == 1 else text)
+            b.setToolTip(f"{tip} ({key})" if key else tip)
+        play = "Play / pause" + (f" ({keys['play']})" if keys["play"] else "")
+        rows = [" / ".join(filter(None, (keys[f"{unit}_back"], keys[f"{unit}_forward"])))
+                + f": one {unit}" for unit in ("frame", "second")
+                if keys[f"{unit}_back"] or keys[f"{unit}_forward"]]
+        self.play.setToolTip("\n".join([play] + rows))
+        trim = " and ".join(filter(None, (keys["trim_in"], keys["trim_out"])))
+        self.timeline.setToolTip("Click to jump · drag the bars at the ends to trim"
+                                 + (f", or press {trim}" if trim else ""))
 
     def refresh_icons(self) -> None:
         playing = self.player is not None and \
@@ -466,7 +482,7 @@ class VideoPage(QWidget):
         return None
 
     def set_in_here(self) -> None:
-        """[ : the frame on screen becomes the first frame of the export."""
+        """The frame on screen becomes the first frame of the export."""
         tl = self.timeline
         if self.player is None or not tl.duration:
             return
@@ -480,7 +496,7 @@ class VideoPage(QWidget):
         self._trimmed(tl.trim_in, tl.trim_out)
 
     def set_out_here(self) -> None:
-        """] : the frame on screen becomes the last frame of the export."""
+        """The frame on screen becomes the last frame of the export."""
         tl = self.timeline
         if self.player is None or not tl.duration:
             return
@@ -550,7 +566,7 @@ class VideoPage(QWidget):
             self._trimmed(self.timeline.trim_in, self.timeline.trim_out)
         dlg.deleteLater()                  # with its still of the frame, not kept by the page
 
-    def _reset_trim(self) -> None:
+    def reset_trim(self) -> None:
         self.timeline.set_duration(self.timeline.duration)
         self._trimmed(0, self.timeline.duration)
 

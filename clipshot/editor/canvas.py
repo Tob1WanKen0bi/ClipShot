@@ -16,10 +16,6 @@ ACCENT = QColor(0, 120, 212)
 CHECKER_PX = 8                     # transparency checkerboard square, in screen pixels
 HANDLE_PX = 9
 BOX_TOOLS = {"rect": RectItem, "ellipse": EllipseItem, "blur": BlurItem}
-TOOL_KEYS = {Qt.Key_V: "select", Qt.Key_B: "pen", Qt.Key_H: "highlighter", Qt.Key_E: "eraser",
-             Qt.Key_A: "arrow", Qt.Key_L: "line", Qt.Key_R: "rect", Qt.Key_O: "ellipse",
-             Qt.Key_T: "text", Qt.Key_N: "step", Qt.Key_P: "blur",
-             Qt.Key_C: "crop"}
 # tools whose colour the Alt colour picker sets
 COLOR_TOOLS = {"pen", "highlighter", "arrow", "line", "rect", "ellipse", "text", "step"}
 BRUSH_TOOLS = {"pen", "highlighter"}       # these show a cursor circle the size of the brush
@@ -678,10 +674,16 @@ class CanvasView(QGraphicsView):
                                          [QPointF(it.pos()) for it in moved]))
 
     # ------------------------------------------------------------- keys
-    def keyPressEvent(self, e) -> None:
+    def typing(self) -> bool:
+        """The keys go into a text on the canvas."""
         focus = self.scene().focusItem()
-        if focus is not None and focus.hasFocus() and \
-                bool(getattr(focus, "textInteractionFlags", lambda: 0)() & Qt.TextEditorInteraction):
+        return focus is not None and focus.hasFocus() and \
+            bool(getattr(focus, "textInteractionFlags", lambda: Qt.NoTextInteraction)()
+                 & Qt.TextEditorInteraction)
+
+    def keyPressEvent(self, e) -> None:
+        """The keys with a fixed job. Those that Settings can change are the editor window's."""
+        if self.typing():
             super().keyPressEvent(e)
             return
         key = e.key()
@@ -697,9 +699,6 @@ class CanvasView(QGraphicsView):
             self._picking = True         # hold Alt for the colour picker, like Photoshop
             self._update_cursor(None)
             return
-        if e.text() in (",", ".") and not mods & (Qt.ControlModifier | Qt.AltModifier):
-            self.editor.step_size(-1 if e.text() == "," else 1)
-            return
         if key in (Qt.Key_Delete, Qt.Key_Backspace):
             self.editor.delete_selected()
             return
@@ -714,9 +713,6 @@ class CanvasView(QGraphicsView):
             return
         if key in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):
             self._nudge(key, 10 if mods & Qt.ShiftModifier else 1)
-            return
-        if not mods & (Qt.ControlModifier | Qt.AltModifier) and key in TOOL_KEYS:
-            self.editor.select_tool(TOOL_KEYS[key])
             return
         super().keyPressEvent(e)
 

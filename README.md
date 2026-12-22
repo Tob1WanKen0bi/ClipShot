@@ -56,7 +56,7 @@ The same three buttons sit at the top of the editor. The editor hides itself whi
 
 > **Windows 11 note:** Windows uses the Print key for its own screenshot tool by default. To use it
 > for ClipShot, turn off *Settings › Accessibility › Keyboard › Use the Print screen key to open
-> screen capture*. You can also choose different hotkeys in ClipShot's settings.
+> screen capture*. You can also choose different hotkeys under **Settings › Shortcuts**.
 
 Each capture is saved immediately to `Pictures\ClipShot` (you can change this in Settings),
 copied to the clipboard, and opened in the editor.
@@ -101,7 +101,12 @@ Other controls:
 
 - **Smoothing:** the pen's and highlighter's style popups have a **Smoothing** slider (Off to
   10, gentle by default) that evens out shaky lines while you draw.
-- **Brush size and colour:** `,` and `.` make the current tool thinner or thicker. Hold `Alt` and
+- **Your own shortcuts:** **Settings › Shortcuts** lists every key you can change, for capturing,
+  the editor, the drawing tools and videos. Click a field and press the new key; `×` leaves it
+  without one, and `↺` brings the default back. If two shortcuts would clash, it says which. The
+  keys in this README are the defaults.
+- **Size and colour:** `[` and `]` make the current tool smaller or larger: brushes, lines, text,
+  steps and pixelation (on a German keyboard, `AltGr+8` and `AltGr+9`). Hold `Alt` and
   click to pick a colour from the capture. Each tool's style popup also has an **Outline** row
   that draws a second colour around strokes, shapes and text, so they stand out on any
   background. Every tool remembers its settings, and the editor starts with the tool you used
@@ -128,7 +133,8 @@ Other controls:
 ### Videos
 
 Opening a recording shows a player instead of the drawing tools. Drag the bars at the ends of
-the timeline to trim, and click **Crop…** to keep only part of the picture: drag the corners of
+the timeline to trim, or press `I` to start and `O` to end the export at the frame shown (`P`
+resets both), and click **Crop…** to keep only part of the picture: drag the corners of
 the box on a still of the frame shown, or drag inside it to move it. Then **Export MP4…** or
 **Export GIF…**. For GIFs, pick the frame rate, the width and the quality next to the buttons;
 GIFs get large quickly, so 800 px or less is a good start. **Good quality**, **Small file** and
@@ -214,7 +220,7 @@ with Python 3.10 or newer. A build only runs on the kind of processor it was mad
 | `⌘⇧7` | Scrolling capture |
 | `⌘⇧8` | Record a video; press again to stop |
 
-They need no permission and can be changed in Settings. `⌘⇧3`, `4` and `5` stay macOS's own unless
+They need no permission and can be changed under **Settings › Shortcuts**. `⌘⇧3`, `4` and `5` stay macOS's own unless
 you turn them off under **System Settings › Keyboard › Keyboard Shortcuts › Screenshots**.
 
 `⌘Space` opens Spotlight, so to zoom by dragging, hold `⌥Space` instead (`⌃Space`, or `Space` and

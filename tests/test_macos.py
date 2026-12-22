@@ -21,8 +21,8 @@ sys.path.insert(0, str(ROOT))
 OUT = ROOT / "tests" / "out"
 OUT.mkdir(exist_ok=True)
 
-from PySide6.QtCore import QEventLoop, QPoint, QRect, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QKeySequence, QPainter, QPixmap  # noqa: E402
+from PySide6.QtCore import QEvent, QEventLoop, QPoint, QRect, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QKeyEvent, QKeySequence, QPainter, QPixmap  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget  # noqa: E402
 
 qapp = QApplication(sys.argv[:1])
@@ -766,6 +766,11 @@ def test_editor():
         screenshot(f"editor_{name}")
         ed.grab().save(str(OUT / f"editor_{name}_widget.png"))
         ok("⌘C" in ed.act_copy.toolTip(), f"the tips use Mac keys ({ed.act_copy.toolTip()})")
+        size = ed.current_style()[1]
+        for text, mods, code in (("]", Qt.NoModifier, Qt.Key_BracketRight),
+                                 ("]", Qt.AltModifier, Qt.Key_BracketRight)):     # German: ⌥6
+            qapp.sendEvent(ed.view, QKeyEvent(QEvent.KeyPress, code, mods, text))
+        ok(ed.current_style()[1] >= size + 2, f"] makes the tool larger ({size} -> {ed.current_style()[1]})")
         ed.close()
         wait(300)
     theme.apply("system")
@@ -851,7 +856,7 @@ def test_player():
 
 def test_settings():
     dlg = SettingsDialog(settings_store)
-    ok(dlg.hk_capture.isVisibleTo(dlg), "Settings shows the hotkeys")
+    ok(list(dlg.hotkeys) == list(settings.HOTKEYS) and dlg.ok_button.isEnabled(), "Settings shows the hotkeys, and no two keys clash")
     ok(dlg.tablet is None, "and no Windows tablet choice")
     ok(dlg.check_now is not None and dlg.check_now.isVisibleTo(dlg), "and a button to check for updates now")
     dlg.show()
@@ -860,8 +865,18 @@ def test_settings():
     notes = [n for n in dlg.findChildren(QLabel) if n.wordWrap() and n.isVisible()]
     cut = [n.text()[:30] for n in notes if n.height() < n.heightForWidth(n.width())]
     ok(notes and not cut, f"no note is cut off ({len(notes)} notes, cut: {cut})")
-    dlg.hk_capture.setKeySequence(QKeySequence("Ctrl+Alt+K"))
+    dlg.tabs.setCurrentIndex(1)
+    wait(300)
+    dlg.grab().save(str(OUT / "settings_shortcuts.png"))
+    dlg.hotkeys["hotkey_capture"].setKeySequence(QKeySequence("Ctrl+Alt+K"))
+    pen = dlg.keys["tool_pen"]
+    pen.setKeySequence(QKeySequence("A"))
+    ok(not dlg.ok_button.isEnabled(), f"a key can't be used twice ({dlg.problem.text()})")
+    pen.setKeySequence(QKeySequence("X"))
     dlg.accept()
+    ok(settings_store.shortcut("tool_pen") == ["X"], "a new key for a tool is saved")
+    settings_store.set_shortcut("tool_pen", "B")
+    ok(not settings_store._s.contains("shortcut_tool_pen"), "and gone when set back to the default")
     ok(settings_store.hotkey_capture == "Ctrl+Alt+K", f"a new hotkey is saved ({settings_store.hotkey_capture})")
     settings_store._s.remove("hotkey_capture")
     home = Path(tempfile.mkdtemp())

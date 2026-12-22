@@ -656,6 +656,9 @@ def shot_settings(settings) -> None:
     dlg.resize(dlg.width(), dlg.layout().totalHeightForWidth(dlg.width()))
     settle(0.3)
     save(grab_at(dlg), "settings.webp")
+    dlg.tabs.setCurrentIndex(1)
+    settle(0.3)
+    save(grab_at(dlg), "settings-shortcuts.webp")
     dlg.close()
 
 

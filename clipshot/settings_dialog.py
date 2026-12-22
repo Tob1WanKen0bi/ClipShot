@@ -3,14 +3,18 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
-                               QFormLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit,
-                               QPushButton, QWidget)
+                               QFormLayout, QFrame, QHBoxLayout, QKeySequenceEdit, QLabel,
+                               QLineEdit, QPushButton, QScrollArea, QTabWidget, QToolButton,
+                               QVBoxLayout, QWidget)
 
-from . import ffmpeg_setup, media, theme, updates, wintab
-from .settings import DEFAULT_PATTERN, RECORD_FPS
+from . import ffmpeg_setup, media, shortcuts, theme, updates, wintab
+from .settings import DEFAULT_PATTERN, HOTKEYS, RECORD_FPS
+
+HOTKEY_LABELS = {"hotkey_capture": "Capture", "hotkey_previous": "Capture previous area",
+                 "hotkey_scroll": "Scrolling capture", "hotkey_video": "Record video"}
 
 
 def _row(*widgets) -> QWidget:
@@ -22,6 +26,26 @@ def _row(*widgets) -> QWidget:
     return w
 
 
+class KeyEdit(QKeySequenceEdit):
+    """Click it and press the new key; the × leaves the shortcut without one."""
+
+    def __init__(self, key: str) -> None:
+        super().__init__(QKeySequence(key))
+        self.setMaximumSequenceLength(1)
+        self.setClearButtonEnabled(True)
+
+    def key(self) -> str:
+        return self.keySequence().toString()
+
+    def keyPressEvent(self, e) -> None:
+        # [ on a German keyboard is AltGr+8, which Qt would note as Ctrl+Alt+[
+        char = shortcuts.typed_character(e)
+        if char and e.modifiers() & Qt.AltModifier:
+            self.setKeySequence(QKeySequence(char))
+        else:
+            super().keyPressEvent(e)
+
+
 class SettingsDialog(QDialog):
     update_found = Signal(dict)      # Check now found a newer release: the app offers it
 
@@ -31,7 +55,8 @@ class SettingsDialog(QDialog):
         self._checker = None
         self.setWindowTitle("ClipShot settings")
         self.setMinimumWidth(560)
-        form = QFormLayout(self)
+        general = QWidget()
+        form = QFormLayout(general)
         form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
 
         self.theme = QComboBox()
@@ -49,47 +74,12 @@ class SettingsDialog(QDialog):
         self.pattern.setToolTip(f"strftime pattern, e.g. {DEFAULT_PATTERN}")
         form.addRow("File name pattern", self.pattern)
 
-        self.hk_capture = QKeySequenceEdit(QKeySequence(settings.hotkey_capture))
-        self.hk_scroll = QKeySequenceEdit(QKeySequence(settings.hotkey_scroll))
-        self.hk_video = QKeySequenceEdit(QKeySequence(settings.hotkey_video))
-        self.hk_previous = QKeySequenceEdit(QKeySequence(settings.hotkey_previous))
-        for e in (self.hk_capture, self.hk_scroll, self.hk_video, self.hk_previous):
-            e.setMaximumSequenceLength(1)
-            e.setClearButtonEnabled(True)
-        form.addRow("Capture hotkey", self.hk_capture)
-        self.hk_previous.setToolTip("Captures exactly the same area as the last screenshot")
-        form.addRow("Previous area hotkey", self.hk_previous)
         self.delay = QComboBox()
         for n in range(6):
             self.delay.addItem("No delay" if n == 0 else f"{n} seconds", n)
         self.delay.setCurrentIndex(settings.capture_delay)
         self.delay.setToolTip("Wait before a screenshot, e.g. to open a menu first")
         form.addRow("Screenshot delay", self.delay)
-        form.addRow("Scrolling capture hotkey", self.hk_scroll)
-        form.addRow("Record video hotkey", self.hk_video)
-        hint = QLabel("Press the video hotkey again to stop a recording. To use Print Screen on "
-                      "Windows 11, turn off <i>Settings › Accessibility › Keyboard › Use the "
-                      "Print screen key to open screen capture</i>.")
-        if media.IS_MAC:
-            hint.setText("Press the video hotkey again to stop a recording. ⌘⇧3, 4 and 5 are macOS's "
-                         "own; to use them here, turn them off in <i>System Settings › Keyboard › "
-                         "Keyboard Shortcuts › Screenshots</i>.")
-        elif not media.IS_WIN:
-            # no global hotkey API on Linux: the desktop runs the menu entry's actions instead
-            for e in (self.hk_capture, self.hk_previous, self.hk_scroll, self.hk_video):
-                form.setRowVisible(e, False)
-            where = ("<i>System Settings › Shortcuts › Shortcuts</i>, choose <i>Add "
-                     "Application…</i>" if os.environ.get("KDE_SESSION_VERSION") == "5" else
-                     "<i>System Settings › Keyboard › Shortcuts</i>, choose <i>Add New › "
-                     "Application</i>")
-            hint.setText(f"Keyboard shortcuts: in KDE, open {where}, pick ClipShot and "
-                         "give its actions (Capture, Capture previous area, Scrolling capture, "
-                         "Record video) the keys you like. Press the video shortcut again to stop "
-                         "a recording.")
-        hint.setWordWrap(True)
-        hint.setMinimumWidth(380)     # QFormLayout otherwise reserves height for a narrow wrap
-        hint.setStyleSheet("color:gray;")
-        form.addRow("", hint)
 
         self.clip = QCheckBox("Copy every capture to the clipboard")
         self.clip.setChecked(settings.copy_to_clipboard)
@@ -171,15 +161,129 @@ class SettingsDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        form.addRow(buttons)
+
+        self.tabs = QTabWidget()
+        self.tabs.addTab(general, "General")
+        self.tabs.addTab(self._shortcuts_page(), "Shortcuts")
+        self.problem = QLabel()             # below both tabs, as it's why OK is greyed out
+        self.problem.setWordWrap(True)
+        self.problem.setStyleSheet("color:#D13438;")
+        self.problem.hide()
+        self.ok_button = buttons.button(QDialogButtonBox.Ok)
+        lay = QVBoxLayout(self)
+        lay.addWidget(self.tabs)
+        lay.addWidget(self.problem)
+        lay.addWidget(buttons)
+        for edit, _back, _default in self._rows:
+            edit.keySequenceChanged.connect(self._check_keys)
+        self._check_keys()
+
+    # ------------------------------------------------------------ shortcuts
+    def _shortcuts_page(self) -> QWidget:
+        """A row per shortcut, with a button that brings its default back."""
+        self.hotkeys: dict[str, KeyEdit] = {}       # setting -> its field
+        self.keys: dict[str, KeyEdit] = {}          # shortcut id -> its field
+        self._rows: list[tuple[KeyEdit, QToolButton, str]] = []     # with the default
+        page = QWidget()
+        form = QFormLayout(page)
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+
+        def heading(text: str) -> None:
+            label = QLabel(text)
+            label.setStyleSheet("font-weight:600;")
+            label.setContentsMargins(0, 12 if form.rowCount() else 0, 0, 0)
+            form.addRow(label)
+
+        def note(text: str) -> None:
+            label = QLabel(text)
+            label.setWordWrap(True)
+            label.setMinimumWidth(380)     # QFormLayout otherwise reserves height for a narrow wrap
+            label.setStyleSheet("color:gray;")
+            form.addRow(label)
+
+        def row(label: str, key: str, default: str) -> KeyEdit:
+            edit = KeyEdit(key)
+            back = QToolButton()
+            back.setText("↺")
+            back.setAutoRaise(True)
+            back.setToolTip(f"Back to the default, {shortcuts.native(default)}")
+            back.clicked.connect(lambda: edit.setKeySequence(QKeySequence(default)))
+            self._rows.append((edit, back, default))
+            form.addRow(label, _row(edit, back))
+            return edit
+
+        heading("Capturing, in every program")
+        if media.IS_WIN or media.IS_MAC:
+            for name, label in HOTKEY_LABELS.items():
+                self.hotkeys[name] = row(label, getattr(self.settings, name),
+                                         HOTKEYS[name][1 if media.IS_MAC else 0])
+            note("Press the video hotkey again to stop a recording. " + (
+                "⌘⇧3, 4 and 5 are macOS's own; to use them here, turn them off in <i>System "
+                "Settings › Keyboard › Keyboard Shortcuts › Screenshots</i>." if media.IS_MAC else
+                "To use Print Screen on Windows 11, turn off <i>Settings › Accessibility › Keyboard "
+                "› Use the Print screen key to open screen capture</i>."))
+        else:
+            # no global hotkey API on Linux: the desktop runs the menu entry's actions instead
+            where = ("<i>System Settings › Shortcuts › Shortcuts</i>, choose <i>Add "
+                     "Application…</i>" if os.environ.get("KDE_SESSION_VERSION") == "5" else
+                     "<i>System Settings › Keyboard › Shortcuts</i>, choose <i>Add New › "
+                     "Application</i>")
+            note(f"Set these in your desktop: in KDE, open {where}, pick ClipShot and "
+                 "give its actions (Capture, Capture previous area, Scrolling capture, "
+                 "Record video) the keys you like. Press the video shortcut again to stop "
+                 "a recording.")
+        for title, group in shortcuts.GROUPS.values():
+            heading(title)
+            for sc in group:
+                key = self.settings.shortcut(sc.id)
+                self.keys[sc.id] = row(sc.label, key[0] if key else "", sc.defaults[0])
+        note("Some keys can't be changed: Esc, Enter, Del and the arrow keys that nudge marks, "
+             "and those you hold while using the mouse, such as Space to move around.")
+
+        area = QScrollArea()
+        area.setWidget(page)
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.NoFrame)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        page.setAutoFillBackground(False)               # the tab's own background shows through
+        area.viewport().setAutoFillBackground(False)
+        self.reset_all = QPushButton("Reset all shortcuts")
+        self.reset_all.setAutoDefault(False)
+        self.reset_all.clicked.connect(self._reset_keys)
+        foot = QHBoxLayout()
+        foot.setContentsMargins(9, 0, 9, 9)
+        foot.addWidget(self.reset_all)
+        foot.addStretch(1)
+        outer = QWidget()
+        lay = QVBoxLayout(outer)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(area)
+        lay.addLayout(foot)
+        return outer
+
+    def _reset_keys(self) -> None:
+        for edit, _back, default in self._rows:
+            edit.setKeySequence(QKeySequence(default))
+
+    def _check_keys(self) -> None:
+        for edit, back, default in self._rows:
+            back.setEnabled(edit.key() != default)
+        self.reset_all.setEnabled(any(back.isEnabled() for _edit, back, _default in self._rows))
+        text = shortcuts.problem({HOTKEY_LABELS[n]: e.key() for n, e in self.hotkeys.items()},
+                                 {n: e.key() for n, e in self.keys.items()})
+        self.problem.setText(text)
+        self.problem.setVisible(bool(text))
+        self.ok_button.setEnabled(not text)
 
     def showEvent(self, e) -> None:
         super().showEvent(e)
         if media.IS_MAC:
             # the window's height was worked out before the fields had grown, which leaves too
             # little for the notes that wrap
+            general = self.tabs.widget(0)
             self.layout().activate()
-            for note in self.findChildren(QLabel):
+            general.layout().activate()
+            for note in general.findChildren(QLabel):
                 if note.wordWrap():
                     note.setMinimumHeight(note.heightForWidth(note.width()))
             self.resize(self.width(), max(self.height(), self.layout().totalMinimumSize().height()))
@@ -262,11 +366,10 @@ class SettingsDialog(QDialog):
         s.theme = self.theme.currentData()
         s.save_dir = Path(self.folder.text().strip() or str(s.save_dir))
         s.filename_pattern = self.pattern.text().strip() or DEFAULT_PATTERN
-        if media.IS_WIN or media.IS_MAC:
-            s.hotkey_capture = self.hk_capture.keySequence().toString()
-            s.hotkey_previous = self.hk_previous.keySequence().toString()
-            s.hotkey_scroll = self.hk_scroll.keySequence().toString()
-            s.hotkey_video = self.hk_video.keySequence().toString()
+        for name, edit in self.hotkeys.items():
+            setattr(s, name, edit.key())
+        for name, edit in self.keys.items():
+            s.set_shortcut(name, edit.key())
         s.capture_delay = self.delay.currentData()
         s.copy_to_clipboard = self.clip.isChecked()
         s.open_editor = self.editor.isChecked()

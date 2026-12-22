@@ -337,6 +337,7 @@ class ClipShot(QObject):
             self._update_tray_labels()
             if self.editor is not None:
                 self.editor.update_hotkey_tips()
+                self.editor.apply_shortcuts()
                 self.editor.apply_tablet_input()
                 self.editor.tray.refresh()
                 if self.settings.theme in self.editor.theme_actions:

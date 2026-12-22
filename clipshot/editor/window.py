@@ -12,13 +12,13 @@ from PySide6.QtCore import (QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, Q
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QFont,
                            QGuiApplication, QImage, QKeySequence, QPainter, QPalette, QPen,
                            QPixmap, QUndoStack)
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QColorDialog, QFileDialog, QFrame,
-                               QGraphicsPixmapItem, QGraphicsScene, QGridLayout, QHBoxLayout,
-                               QLabel, QMainWindow, QMenu, QMessageBox, QPushButton, QSizePolicy,
-                               QSlider, QStackedWidget, QToolBar, QToolButton, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QButtonGroup, QColorDialog,
+                               QFileDialog, QFrame, QGraphicsPixmapItem, QGraphicsScene,
+                               QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu,
+                               QMessageBox, QPushButton, QSizePolicy, QSlider, QStackedWidget,
+                               QToolBar, QToolButton, QVBoxLayout, QWidget)
 
-from .. import document, icons, media, platform_mac, theme, wintab
+from .. import document, icons, media, platform_mac, shortcuts, theme, wintab
 from ..document import Doc
 from ..library import TRAY_LIMIT, CaptureList, copy_file_to_clipboard, show_in_folder
 from .canvas import CanvasView
@@ -35,23 +35,23 @@ SMOOTH_TOOLS = ("pen", "highlighter")      # tools with a Smoothing slider
 FILE_APP = "Finder" if media.IS_MAC else "Explorer"
 DEFAULT_SMOOTHING = 3                      # gentle
 
-# name, tooltip, default color, default size, (min, max) -- None = no style popup
+# name, tooltip ({key}: its shortcut), default color, default size, (min, max) -- None = no style popup
 TOOLS = [
-    ("select", "Select & move (V)", None),
-    ("pen", "Ballpoint pen (B)", ("#E81123", 4, (1, 30), "Thickness")),
-    ("highlighter", "Highlighter (H)", ("#FFF100", 18, (6, 48), "Thickness")),
-    ("eraser", "Eraser – removes whole strokes (E)", None),
+    ("select", "Select & move{key}", None),
+    ("pen", "Ballpoint pen{key}", ("#E81123", 4, (1, 30), "Thickness")),
+    ("highlighter", "Highlighter{key}", ("#FFF100", 18, (6, 48), "Thickness")),
+    ("eraser", "Eraser – removes whole strokes{key}", None),
     None,
-    ("arrow", "Arrow (A) – Shift snaps to 45°", ("#E81123", 5, (1, 20), "Thickness")),
-    ("line", "Line (L) – Shift snaps to 45°", ("#E81123", 4, (1, 20), "Thickness")),
-    ("rect", "Rectangle (R) – Shift for square", ("#E81123", 4, (1, 20), "Thickness")),
-    ("ellipse", "Ellipse (O) – Shift for circle", ("#E81123", 4, (1, 20), "Thickness")),
+    ("arrow", "Arrow{key} – Shift snaps to 45°", ("#E81123", 5, (1, 20), "Thickness")),
+    ("line", "Line{key} – Shift snaps to 45°", ("#E81123", 4, (1, 20), "Thickness")),
+    ("rect", "Rectangle{key} – Shift for square", ("#E81123", 4, (1, 20), "Thickness")),
+    ("ellipse", "Ellipse{key} – Shift for circle", ("#E81123", 4, (1, 20), "Thickness")),
     None,
-    ("text", "Text (T)", ("#E81123", 28, (10, 120), "Font size")),
-    ("step", "Step number (N)", ("#E81123", 36, (16, 96), "Size")),
-    ("blur", "Pixelate (P)", ("#000000", 12, (3, 40), "Block size")),
+    ("text", "Text{key}", ("#E81123", 28, (10, 120), "Font size")),
+    ("step", "Step number{key}", ("#E81123", 36, (16, 96), "Size")),
+    ("blur", "Pixelate{key}", ("#000000", 12, (3, 40), "Block size")),
     None,
-    ("crop", "Crop or enlarge the canvas (C)", None),
+    ("crop", "Crop or enlarge the canvas{key}", None),
 ]
 TOOL_INFO = {t[0]: t for t in TOOLS if t}
 PAGES = {"image": 0, "video": 1, "empty": 2}
@@ -86,7 +86,7 @@ class StylePopup(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(10)
-        title = QLabel(label.split(" (")[0])
+        title = QLabel(label.split("{")[0])
         title.setStyleSheet("font-weight:600;")
         lay.addWidget(title)
 
@@ -218,8 +218,6 @@ class SwatchButton(QToolButton):
         self.editor = editor
         self.setFixedSize(46, 54)
         self.setAutoRaise(True)
-        self.setToolTip("Colour and size of the current tool\n"
-                        ", and . make it thinner or thicker · hold Alt and click to pick a colour")
         self.clicked.connect(lambda: editor.show_style_popup(editor.view.tool, self))
 
     def paintEvent(self, e) -> None:
@@ -381,7 +379,7 @@ class EditorWindow(QMainWindow):
         last = self.settings.last_tool
         self.select_tool(last if last in TOOL_INFO and last != "crop" else "pen")
         QGuiApplication.styleHints().colorSchemeChanged.connect(lambda _s: self._schedule_theme())
-        QApplication.instance().installEventFilter(self)      # [ and ] for videos
+        QApplication.instance().installEventFilter(self)      # see eventFilter
         if doc is not None:
             self._load(doc)
         else:
@@ -490,8 +488,8 @@ class EditorWindow(QMainWindow):
                                        lambda: self.capture_requested.emit("video"),
                                        with_text=True)
         tb.addSeparator()
-        self.act_undo = self._action(tb, "undo", "Undo", self.do_undo, "Undo (Ctrl+Z)")
-        self.act_redo = self._action(tb, "redo", "Redo", self.do_redo, "Redo (Ctrl+Y)")
+        self.act_undo = self._action(tb, "undo", "Undo", self.do_undo)
+        self.act_redo = self._action(tb, "redo", "Redo", self.do_redo)
         self.undo.canUndoChanged.connect(lambda ok: self.act_undo.setEnabled(ok and self.mode == "image"))
         self.undo.canRedoChanged.connect(lambda ok: self.act_redo.setEnabled(ok and self.mode == "image"))
         self.act_undo.setEnabled(False)
@@ -509,8 +507,7 @@ class EditorWindow(QMainWindow):
         tb.addWidget(self._spacer())
         # no Save, Save as or drag handle: captures are saved as they're taken and edits when
         # switching or closing; Ctrl+S and Ctrl+Shift+S still work, and thumbnails drag out
-        self.act_copy = self._action(tb, "copy", "Copy", self.copy_to_clipboard,
-                                     "Copy with all annotations (Ctrl+C)")
+        self.act_copy = self._action(tb, "copy", "Copy", self.copy_to_clipboard)
         tb.addSeparator()
         self._action(tb, "folder", "Open folder", self.open_folder,
                      "Open the captures folder")
@@ -553,11 +550,10 @@ class EditorWindow(QMainWindow):
             if t is None:
                 tb.addSeparator()
                 continue
-            name, tip, style = t
+            name = t[0]
             b = QToolButton()
             b.setCheckable(True)
             b.setAutoRaise(True)
-            b.setToolTip(tip + ("\nClick again for colour & size" if style else ""))
             b.setIconSize(QSize(22, 22))
             b.setMinimumSize(42, 38)
             b.clicked.connect(lambda _=False, n=name: self._tool_clicked(n))
@@ -578,12 +574,10 @@ class EditorWindow(QMainWindow):
         self.fit_btn = QToolButton()
         self._set_icon(self.fit_btn, "zoomfit")
         self.fit_btn.setAutoRaise(True)
-        self.fit_btn.setToolTip(platform_mac.key_text("Fit to window (Ctrl+0)"))
         self.fit_btn.clicked.connect(self.view.fit)
         self.one_btn = QToolButton()
         self._set_icon(self.one_btn, "zoom100")
         self.one_btn.setAutoRaise(True)
-        self.one_btn.setToolTip(platform_mac.key_text("Actual size (Ctrl+1)"))
         self.one_btn.clicked.connect(lambda: self.view.set_zoom(1.0))
         self.tray_btn = QToolButton()
         self.tray_btn.setAutoRaise(True)
@@ -597,46 +591,65 @@ class EditorWindow(QMainWindow):
         self._update_status()
 
     def _build_shortcuts(self) -> None:
-        def sc(keys, slot):
+        slots = {
+            "undo": self.do_undo, "redo": self.do_redo,
+            "copy": self._copy_shortcut, "paste": self._paste_shortcut,
+            "select_all": self._select_all, "save": self.save, "save_as": self.save_as,
+            "zoom_in": lambda: self.view.zoom_by(1.25), "zoom_out": lambda: self.view.zoom_by(0.8),
+            "fit": self.view.fit, "actual_size": lambda: self.view.set_zoom(1.0),
+            "close": self.close,
+            "thinner": lambda: self.step_size(-1), "thicker": lambda: self.step_size(1),
+            "trim_in": self.video.set_in_here, "trim_out": self.video.set_out_here,
+            "trim_reset": self.video.reset_trim, "play": self.video.toggle_play,
+            "frame_back": lambda: self.video.step(frames=-1),
+            "frame_forward": lambda: self.video.step(frames=1),
+            "second_back": lambda: self.video.step(ms=-1000),
+            "second_forward": lambda: self.video.step(ms=1000),
+        }
+        for name in TOOL_INFO:
+            slots[f"tool_{name}"] = lambda n=name: self.select_tool(n)
+        self.shortcuts: dict[str, QAction] = {}
+        for name, slot in slots.items():          # the tray has "newer" and "older"
             a = QAction(self)
-            a.setShortcuts([QKeySequence(k) for k in keys])
-            a.triggered.connect(slot)
+            a.triggered.connect(lambda _=False, f=slot: f())
             self.addAction(a)
-        sc(["Ctrl+Z"], self.do_undo)
-        sc(["Ctrl+Y", "Ctrl+Shift+Z"], self.do_redo)
-        sc(["Ctrl+S"], self.save)
-        sc(["Ctrl+Shift+S"], self.save_as)
-        sc(["Ctrl+0"], self.view.fit)
-        sc(["Ctrl+1"], lambda: self.view.set_zoom(1.0))
-        sc(["Ctrl+=", "Ctrl++"], lambda: self.view.zoom_by(1.25))
-        sc(["Ctrl+-"], lambda: self.view.zoom_by(0.8))
-        sc(["Ctrl+A"], self._select_all)
-        sc(["Ctrl+W"], self.close)
-        copy = QAction(self)
-        copy.setShortcut(QKeySequence("Ctrl+C"))
-        copy.setShortcutContext(Qt.WindowShortcut)
-        copy.triggered.connect(self._copy_shortcut)
-        self.addAction(copy)
-        paste = QAction(self)
-        paste.setShortcut(QKeySequence("Ctrl+V"))
-        paste.setShortcutContext(Qt.WindowShortcut)
-        paste.triggered.connect(self._paste_shortcut)
-        self.addAction(paste)
-        # video player keys; only on while a video is open, so in images Space still pans
-        # and the arrows still nudge
-        self.video_keys = []
-        for key, slot in (("Space", self.video.toggle_play),
-                          ("Left", lambda: self.video.step(frames=-1)),
-                          ("Right", lambda: self.video.step(frames=1)),
-                          ("Shift+Left", lambda: self.video.step(ms=-1000)),
-                          ("Shift+Right", lambda: self.video.step(ms=1000))):
-            a = QAction(self)
-            a.setShortcut(QKeySequence(key))
-            a.setShortcutContext(Qt.WindowShortcut)
-            a.setEnabled(False)
-            a.triggered.connect(slot)
-            self.addAction(a)
-            self.video_keys.append(a)
+            self.shortcuts[name] = a
+        self._enable_shortcuts()
+        self.apply_shortcuts()
+
+    def _enable_shortcuts(self) -> None:
+        """Drawing keys only work in images and the player's only in videos, so both can use the
+        same ones, and in images Space still pans and the arrows still nudge."""
+        for name, a in self.shortcuts.items():
+            a.setEnabled(shortcuts.SCOPE[name] in ("editor", self.mode))
+
+    def apply_shortcuts(self) -> None:
+        """Use the keys chosen in Settings, and name them in the tips."""
+        keys = shortcuts.active(self.settings)
+        for name, a in self.shortcuts.items():
+            a.setShortcuts([QKeySequence(k) for k in keys[name]])
+        self._keys = {name: shortcuts.native(k[0]) if k else "" for name, k in keys.items()}
+        for name, b in self.tool_buttons.items():
+            _, tip, style = TOOL_INFO[name]
+            b.setToolTip(tip.format(key=self._key_tip(f"tool_{name}"))
+                         + ("\nClick again for colour & size" if style else ""))
+        sizes = " and ".join(filter(None, (self._keys["thinner"], self._keys["thicker"])))
+        self.swatch.setToolTip("Colour and size of the current tool\n"
+                               + (f"{sizes} make it smaller or larger · " if sizes else "")
+                               + "hold Alt and click to pick a colour")
+        self.act_undo.setToolTip("Undo" + self._key_tip("undo"))
+        self.act_redo.setToolTip("Redo" + self._key_tip("redo"))
+        self.fit_btn.setToolTip("Fit to window" + self._key_tip("fit"))
+        self.one_btn.setToolTip("Actual size" + self._key_tip("actual_size"))
+        self._show_copy_tip()
+        self.video.show_keys(self._keys)
+
+    def _key_tip(self, name: str) -> str:
+        return f" ({self._keys[name]})" if self._keys[name] else ""
+
+    def _show_copy_tip(self) -> None:
+        self.act_copy.setToolTip(("Copy the file" if self.mode == "video" else
+                                  "Copy with all annotations") + self._key_tip("copy"))
 
     def set_capture_delay(self, seconds: int) -> None:
         self.settings.capture_delay = seconds
@@ -684,16 +697,15 @@ class EditorWindow(QMainWindow):
         QTimer.singleShot(0, self.view.fit)
 
     def eventFilter(self, obj, e) -> bool:
-        # [ and ] set a video's in and out points. Matched by the typed character, not a
-        # shortcut: on German keyboards they are AltGr+8 / AltGr+9, which shortcuts miss.
-        if e.type() == QEvent.KeyPress and self.mode == "video" and \
-                isinstance(obj, QWidget) and obj.window() is self:
-            if e.text() == "[":
-                self.video.set_in_here()
-                return True
-            if e.text() == "]":
-                self.video.set_out_here()
-                return True
+        # A key no shortcut has taken. Qt misses signs typed with AltGr, such as [ (AltGr+8) and
+        # ] (AltGr+9) on German keyboards, so compare what was typed.
+        if e.type() == QEvent.KeyPress and isinstance(obj, QWidget) and obj.window() is self \
+                and not isinstance(obj, (QLineEdit, QAbstractSpinBox)) and not self.view.typing():
+            for name in shortcuts.pressed(e):
+                for a in self.shortcuts.values():
+                    if a.isEnabled() and any(k.toString() == name for k in a.shortcuts()):
+                        a.trigger()
+                        return True
         return super().eventFilter(obj, e)
 
     # ----------------------------------------------------------- theme
@@ -782,12 +794,10 @@ class EditorWindow(QMainWindow):
         self.act_undo.setEnabled(image and self.undo.canUndo())
         self.act_redo.setEnabled(image and self.undo.canRedo())
         self.act_copy.setEnabled(mode != "empty")
-        self.act_copy.setToolTip(platform_mac.key_text("Copy with all annotations (Ctrl+C)" if image
-                                                       else "Copy the file (Ctrl+C)"))
+        self._show_copy_tip()
         for w in (self.size_label, self.fit_btn, self.one_btn, self.zoom_label):
             w.setVisible(image)
-        for a in self.video_keys:
-            a.setEnabled(mode == "video")
+        self._enable_shortcuts()
 
     def _load(self, doc: Doc) -> None:
         self._clear_document()
@@ -998,7 +1008,7 @@ class EditorWindow(QMainWindow):
         popup.show()
 
     def step_size(self, direction: int) -> None:
-        """, and . make the current tool thinner or thicker (and the selected elements of it)."""
+        """Make the current tool one step thinner or thicker (and the selected elements of it)."""
         tool = self.view.tool
         if tool not in self._styles:
             return
@@ -1033,7 +1043,7 @@ class EditorWindow(QMainWindow):
             return
         color.setAlpha(255)
         self._style_changed(tool, color, self._styles[tool][1])
-        name = TOOL_INFO[tool][1].split(" (")[0]
+        name = TOOL_INFO[tool][1].split("{")[0]
         self.statusBar().showMessage(f"Picked {color.name().upper()} for {name}", 2500)
 
     def _style_changed(self, tool: str, color: QColor, size: int) -> None:

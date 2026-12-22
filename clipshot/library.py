@@ -16,7 +16,7 @@ from PySide6.QtGui import (QColor, QDesktopServices, QIcon, QImage, QImageReader
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QInputDialog, QListWidget,
                                QListWidgetItem, QMenu, QMessageBox)
 
-from . import document, icons, inputs, media
+from . import document, icons, inputs, media, shortcuts
 from .settings import DEFAULT_PATTERN, OLD_DEFAULT_PATTERN
 
 THUMB = QSize(120, 76)
@@ -386,17 +386,20 @@ class CaptureList(QListWidget):
 
     # ------------------------------------------------------------ actions
     def keyPressEvent(self, e) -> None:
-        """With the focus here, Del and Ctrl+arrows act on the captures. Other keys (tools,
+        """With the focus here, Del and the newer/older keys act on the captures. Other keys (tools,
         nudging) pass on up to the editor, which hands them to the open capture."""
         mods = e.modifiers() & ~Qt.KeypadModifier
         delete = e.key() == Qt.Key_Delete or (media.IS_MAC and e.key() == Qt.Key_Backspace)
         if delete and not mods:
             if not e.isAutoRepeat():             # holding Del shouldn't empty the folder
                 self._delete(self._selected_paths())
-        elif e.key() in (Qt.Key_Left, Qt.Key_Right) and mods == Qt.ControlModifier:
-            self._flip(1 if e.key() == Qt.Key_Right else -1)
-        else:
-            e.ignore()
+            return
+        names, keys = shortcuts.pressed(e), shortcuts.active(self.settings)
+        for name, step in (("newer", -1), ("older", 1)):
+            if any(k in names for k in keys[name]):
+                self._flip(step)
+                return
+        e.ignore()
 
     def _flip(self, step: int) -> None:
         row = self.currentRow() + step

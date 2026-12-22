@@ -294,7 +294,7 @@
         <p>A recording opens in a player instead of the drawing tools. Cut off the fumbling at the start
           and the end, then export.</p>
         <ul class="ticks">
-          <li><strong>Drag the bars</strong> at the ends of the timeline to trim, or use <strong>Start here</strong> and <strong>End here</strong> (keys <kbd>[</kbd> and <kbd>]</kbd>).</li>
+          <li><strong>Drag the bars</strong> at the ends of the timeline to trim, or use <strong>Start here</strong> and <strong>End here</strong> (keys <kbd>I</kbd> and <kbd>O</kbd>; <kbd>P</kbd> resets both).</li>
           <li><strong>Crop…</strong> keeps only part of the picture: drag the corners of the box, or drag inside it to move it. The bottom line then says what it's cropped to.</li>
           <li><strong>Export MP4…</strong> for a video file, <strong>Export GIF…</strong> for an animation that plays anywhere, even in places that don't take videos.</li>
           <li>For GIFs, pick the frame rate, the width and the quality. GIFs grow large quickly: 800&nbsp;px wide or less is a good start, and <strong>Small file</strong> uses fewer colours for about half the size. Text stays sharp.</li>
@@ -619,9 +619,9 @@ bash install-linux.sh</code></pre>
             <ol>
               <li>Open the recording (it opens by itself after you stop).</li>
               <li>Drag the bar at the left end of the timeline to where the video should start, and the bar at the right end to where it should stop.</li>
-              <li>To be exact to the frame: pause, step with <kbd>←</kbd> and <kbd>→</kbd>, then press <kbd>[</kbd> or <kbd>]</kbd> (or click <strong>Start here</strong> / <strong>End here</strong>).</li>
+              <li>To be exact to the frame: pause, step with <kbd>←</kbd> and <kbd>→</kbd>, then press <kbd>I</kbd> or <kbd>O</kbd> (or click <strong>Start here</strong> / <strong>End here</strong>).</li>
             </ol>
-            <p>Trimming only affects what you export. <strong>Reset trim</strong> starts over.</p>
+            <p>Trimming only affects what you export. <strong>Reset trim</strong> (<kbd>P</kbd>) starts over.</p>
           </div>
         </details>
         <details class="card">
@@ -656,7 +656,7 @@ bash install-linux.sh</code></pre>
             <ol>
               <li>Pick a tool on the left: <strong>Arrow</strong> (<kbd>A</kbd>), <strong>Text</strong> (<kbd>T</kbd>) or <strong>Step</strong> (<kbd>N</kbd>).</li>
               <li>Drag for an arrow; click and type for text; click once per step for numbered circles.</li>
-              <li>To change colour or size, click the active tool again. <kbd>,</kbd> and <kbd>.</kbd> make it thinner or thicker.</li>
+              <li>To change colour or size, click the active tool again. <kbd>[</kbd> and <kbd>]</kbd> make it smaller or larger, text too.</li>
               <li>To move or change something later, use <strong>Select</strong> (<kbd>V</kbd>). Double-click text to edit it.</li>
             </ol>
           </div>
@@ -737,7 +737,7 @@ bash install-linux.sh</code></pre>
     <div class="section-head center">
       <span class="kicker">Reference</span>
       <h2>Keyboard shortcuts</h2>
-      <p>The capture keys work everywhere while ClipShot runs. The rest work in the editor.</p>
+      <p>The capture keys work everywhere while ClipShot runs. The rest work in the editor. These are the defaults: change them under <a href="#settings">Settings › Shortcuts</a>.</p>
     </div>
 
     <div class="key-grid">
@@ -755,7 +755,7 @@ bash install-linux.sh</code></pre>
           </table>
         </div>
         <p class="muted" style="margin-top:12px;font-size:.93rem">On a Mac the defaults are <kbd>⌘</kbd><kbd>⇧</kbd><kbd>1</kbd>, <kbd>2</kbd>, <kbd>7</kbd> and <kbd>8</kbd>, in this order, and elsewhere on this page <kbd>Ctrl</kbd> means <kbd>⌘</kbd> and <kbd>Alt</kbd> means <kbd>⌥</kbd>.</p>
-        <p class="muted" style="margin-top:12px;font-size:.93rem">Change them in <a href="#settings">Settings</a>. On Linux you assign keys in your desktop's settings instead (see <a href="#linux">Get started</a>).</p>
+        <p class="muted" style="margin-top:12px;font-size:.93rem">Change them in <a href="#settings">Settings</a>. On Linux you assign these keys in your desktop's settings instead (see <a href="#linux">Get started</a>).</p>
       </div>
 
       <div>
@@ -808,7 +808,7 @@ bash install-linux.sh</code></pre>
               <tr><td class="keys"><kbd>Ctrl</kbd><kbd>S</kbd></td><td>Save</td></tr>
               <tr><td class="keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>S</kbd></td><td>Save as…</td></tr>
               <tr><td class="keys"><kbd>Ctrl</kbd><kbd>A</kbd></td><td>Select all marks</td></tr>
-              <tr><td class="keys"><kbd>,</kbd> <kbd>.</kbd></td><td>Current tool thinner / thicker</td></tr>
+              <tr><td class="keys"><kbd>[</kbd> <kbd>]</kbd></td><td>Current tool smaller / larger: brushes, lines, text, steps. On a German keyboard they are <kbd>AltGr</kbd><kbd>8</kbd> and <kbd>AltGr</kbd><kbd>9</kbd>.</td></tr>
               <tr><td><kbd>Alt</kbd> + click</td><td>Pick a colour from the capture</td></tr>
               <tr><td><kbd>Ctrl</kbd> + wheel</td><td>Zoom</td></tr>
               <tr><td><kbd>Ctrl</kbd><kbd>Space</kbd> + drag</td><td>Zoom with the pen or mouse: up to zoom in, down to zoom out. On a Mac, hold <kbd>⌥</kbd><kbd>Space</kbd>, as <kbd>⌘</kbd><kbd>Space</kbd> opens Spotlight.</td></tr>
@@ -829,7 +829,8 @@ bash install-linux.sh</code></pre>
               <tr><td class="keys"><kbd>Space</kbd></td><td>Play / pause</td></tr>
               <tr><td class="keys"><kbd>←</kbd> <kbd>→</kbd></td><td>One frame back / forward</td></tr>
               <tr><td class="keys"><kbd>Shift</kbd><kbd>←</kbd> <kbd>Shift</kbd><kbd>→</kbd></td><td>One second back / forward</td></tr>
-              <tr><td class="keys"><kbd>[</kbd> <kbd>]</kbd></td><td>Start / end the export at this frame</td></tr>
+              <tr><td class="keys"><kbd>I</kbd> <kbd>O</kbd></td><td>Start / end the export at this frame</td></tr>
+              <tr><td class="keys"><kbd>P</kbd></td><td>Reset start and end</td></tr>
               <tr><td class="keys"><kbd>Ctrl</kbd><kbd>C</kbd></td><td>Copy the video file</td></tr>
             </tbody>
           </table>
@@ -869,9 +870,15 @@ bash install-linux.sh</code></pre>
     </div>
     <div class="settings-layout">
       <figure class="shot plain">
-        <a class="zoom" href="img/settings.webp"><img src="img/settings.webp" width="574" height="870" loading="lazy" alt="The ClipShot settings window with theme, save folder, file name pattern, hotkeys, screenshot delay, checkboxes for clipboard, editor, automatic saving, auto-scroll and starting at sign-in, pen tablet, ffmpeg, microphone and recording frame rate."></a>
+        <a class="zoom" href="img/settings.webp"><img src="img/settings.webp" width="581" height="760" loading="lazy" alt="The General tab of the ClipShot settings window with theme, save folder, file name pattern, screenshot delay, checkboxes for clipboard, editor, automatic saving, auto-scroll and starting at sign-in, pen tablet, ffmpeg, microphone and recording frame rate."></a>
+        <a class="zoom" href="img/settings-shortcuts.webp"><img src="img/settings-shortcuts.webp" width="581" height="760" loading="lazy" style="margin-top:20px" alt="The Shortcuts tab of the settings window: a list with a field for each key, for capturing, for the editor and further down for drawing and videos, each with a button that brings the default back."></a>
       </figure>
       <dl class="settings">
+        <dt>Shortcuts</dt>
+        <dd>A tab of its own, with the keys for capturing, the editor, every drawing tool and videos.
+          Click a box and press the new key; the × clears it and ↺ brings the default back. ClipShot
+          tells you if a key is already taken. On Linux, the capture keys are set in your desktop's
+          settings.</dd>
         <dt>Theme</dt>
         <dd>Light, dark, or the same as Windows.</dd>
         <dt>Save captures to</dt>
@@ -880,9 +887,6 @@ bash install-linux.sh</code></pre>
         <dd>How new files are named. The codes stand for the date and time: <code>%Y</code> year,
           <code>%m</code> month, <code>%d</code> day, <code>%H</code> hour, <code>%M</code> minute,
           <code>%S</code> second. The default gives names like <code>ClipShot_2026-11-01_10-24-31.png</code>.</dd>
-        <dt>Hotkeys<span class="tag">Windows</span></dt>
-        <dd>The keys for capture, previous area, scrolling capture and recording. Click a box and press
-          the new keys; the × clears it. On Linux, set them in your desktop's settings.</dd>
         <dt>Screenshot delay</dt>
         <dd>Wait 1 to 5 seconds before a screenshot, to open a menu first. Also in the arrow menu beside <strong>Capture</strong>.</dd>
         <dt>Copy every capture to the clipboard</dt>
