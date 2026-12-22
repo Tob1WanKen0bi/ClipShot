@@ -37,8 +37,8 @@ GROUPS: dict[str, tuple[str, list[Shortcut]]] = {
         Shortcut("close", "Close the editor", ("Ctrl+W",)),
     ]),
     "image": ("Drawing", [
-        Shortcut("thinner", "Smaller: brush, lines, text", ("[",)),
-        Shortcut("thicker", "Larger: brush, lines, text", ("]",)),
+        Shortcut("thinner", "Smaller: brush, eraser, lines, text", ("[",)),
+        Shortcut("thicker", "Larger: brush, eraser, lines, text", ("]",)),
         Shortcut("tool_select", "Select and move", ("V",)),
         Shortcut("tool_pen", "Ballpoint pen", ("B",)),
         Shortcut("tool_highlighter", "Highlighter", ("H",)),

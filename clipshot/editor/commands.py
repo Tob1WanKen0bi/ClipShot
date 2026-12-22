@@ -37,6 +37,28 @@ class RemoveCommand(QUndoCommand):
                 self.scene.addItem(it)
 
 
+class EraseCommand(QUndoCommand):
+    """One sweep of the eraser: annotations it removed, and pen strokes it cut parts out of."""
+
+    def __init__(self, scene, removed, cut, old: list, new: list) -> None:
+        super().__init__("Erase")
+        self.scene, self.removed, self.cut, self.old, self.new = scene, list(removed), list(cut), old, new
+
+    def redo(self) -> None:
+        for it in self.removed:
+            if it.scene() is not None:
+                self.scene.removeItem(it)
+        for it, cuts in zip(self.cut, self.new):
+            it.set_cuts(cuts)
+
+    def undo(self) -> None:
+        for it in self.removed:
+            if it.scene() is None:
+                self.scene.addItem(it)
+        for it, cuts in zip(self.cut, self.old):
+            it.set_cuts(cuts)
+
+
 class MoveCommand(QUndoCommand):
     def __init__(self, items, old: list[QPointF], new: list[QPointF]) -> None:
         super().__init__("Move")

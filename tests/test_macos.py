@@ -2,6 +2,7 @@
 what it saw go to tests/out. It starts the real app and changes its settings, so it refuses to
 run anywhere else, where those would be somebody's own."""
 import json
+import math
 import os
 import plistlib
 import re
@@ -21,8 +22,8 @@ sys.path.insert(0, str(ROOT))
 OUT = ROOT / "tests" / "out"
 OUT.mkdir(exist_ok=True)
 
-from PySide6.QtCore import QEvent, QEventLoop, QPoint, QRect, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QKeyEvent, QKeySequence, QPainter, QPixmap  # noqa: E402
+from PySide6.QtCore import QEvent, QEventLoop, QPoint, QPointF, QRect, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QKeyEvent, QKeySequence, QMouseEvent, QPainter, QPixmap  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget  # noqa: E402
 
 qapp = QApplication(sys.argv[:1])
@@ -33,6 +34,8 @@ qapp.setQuitOnLastWindowClosed(False)
 from clipshot import (capture, document, ffmpeg_setup, inputs, library, media,  # noqa: E402
                       platform_mac as mac, recorder, scrolling, settings, theme)
 from clipshot.editor import EditorWindow  # noqa: E402
+from clipshot.editor.commands import AddCommand  # noqa: E402
+from clipshot.editor.items import StrokeItem  # noqa: E402
 from clipshot.settings import Settings  # noqa: E402
 from clipshot.settings_dialog import SettingsDialog  # noqa: E402
 
@@ -766,6 +769,58 @@ def test_editor():
         screenshot(f"editor_{name}")
         ed.grab().save(str(OUT / f"editor_{name}_widget.png"))
         ok("⌘C" in ed.act_copy.toolTip(), f"the tips use Mac keys ({ed.act_copy.toolTip()})")
+        line = StrokeItem(QColor("red"), 10)
+        for x in range(100, 501, 20):
+            line.add_point(QPointF(x, 100))
+        ed.push(AddCommand(ed.scene, [line]))
+        ed.select_tool("eraser")
+        at = ed.view.mapFromScene
+        ed.view._begin_erase(QPointF(at(QPointF(300, 60))))
+        ed.view._erase(QPointF(at(QPointF(300, 140))))
+        ed.view._end_erase()
+        red = [ed.render_image().pixelColor(x, 100).green() < 60 for x in (200, 300, 400)]
+        ok(red == [True, False, True], f"the eraser only takes the part of a pen line it goes over ({red})")
+        ed.do_undo()
+        ok(ed.render_image().pixelColor(300, 100).green() < 60, "and undo brings that part back")
+        ed.select_tool("select")
+        for kind, x, mods, chosen in ((QEvent.MouseButtonPress, 60, Qt.NoModifier, False),
+                                      (QEvent.MouseMove, 150, Qt.NoModifier, True),
+                                      (QEvent.MouseButtonRelease, 150, Qt.NoModifier, True),
+                                      (QEvent.MouseButtonPress, 60, Qt.ControlModifier, True),   # ⌘
+                                      (QEvent.MouseMove, 150, Qt.ControlModifier, False),
+                                      (QEvent.MouseButtonRelease, 150, Qt.ControlModifier, False)):
+            where = QPointF(at(QPointF(x, 60 if x == 60 else 140)))
+            held = Qt.NoButton if kind == QEvent.MouseButtonRelease else Qt.LeftButton
+            qapp.sendEvent(ed.view.viewport(), QMouseEvent(
+                kind, where, ed.view.viewport().mapToGlobal(where),
+                Qt.NoButton if kind == QEvent.MouseMove else Qt.LeftButton, held, mods))
+            if line.isSelected() != chosen:
+                break
+        else:
+            chosen = None
+        ok(chosen is None, "dragging a rectangle selects, and with ⌘ it deselects")
+        from clipshot.editor.items import StrokeItem
+        ink = StrokeItem(QColor("#000000"), 6, pressure=True)
+        for i in range(400):
+            ink.add_point(QPointF(10 + i, 60 + 40 * math.sin(i / 25)), 0.5 + 0.3 * math.sin(i / 40))
+        live = ink.path().elementCount()
+        ink._rebuild()
+        ok(live == ink.path().elementCount() and live < 5000,
+           f"a pressure stroke is one clean outline ({live} elements)")
+        soft = QImage(200, 40, QImage.Format_Grayscale8)
+        soft.fill(0)
+        ink = StrokeItem(QColor("#FFFFFF"), 6, pressure=True)
+        for i in range(60):
+            ink.add_point(QPointF(10 + i * 3, 10 + i * 0.3), 0.6)
+        painter = QPainter(soft)
+        ink._paint_ink(painter)
+        painter.end()
+        shades = {soft.pixelColor(100, y).red() for y in range(40)} | \
+                 {soft.pixelColor(103, y).red() for y in range(40)} | \
+                 {soft.pixelColor(106, y).red() for y in range(40)}
+        ok(len(shades - {0, 255}) >= 3, f"its edges are antialiased ({len(shades)} shades)")
+        ed.undo.clear()
+        ed.select_tool("pen")
         size = ed.current_style()[1]
         for text, mods, code in (("]", Qt.NoModifier, Qt.Key_BracketRight),
                                  ("]", Qt.AltModifier, Qt.Key_BracketRight)):     # German: ⌥6

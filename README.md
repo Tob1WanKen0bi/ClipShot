@@ -86,10 +86,10 @@ you can move, restyle or delete.
 
 | Tool | Key | Notes |
 |---|---|---|
-| Select | V | Move, resize (drag the handles), delete with `Del`, nudge with the arrow keys |
+| Select | V | Drag a rectangle from an empty spot to select everything it touches, then drag anywhere inside the dashed frame to move it all together. With `Shift`, dragging or clicking adds to the selection; with `Ctrl` it removes. Move, resize (drag the handles), delete with `Del`, nudge with the arrow keys |
 | Ballpoint pen | B | Smoothed freehand ink. With a pen or tablet, pressure sets the line width, like Windows Ink. The pen's eraser end erases. The cursor is a circle the size of the brush. |
 | Highlighter | H | Translucent; always drawn under the ink |
-| Eraser | E | Removes whole strokes or shapes |
+| Eraser | E | Rubs out the part of a pen stroke you go over; the rest stays one stroke you can move and restyle. Highlighter strokes, shapes and other marks go as a whole. Click the tool again for its size. |
 | Arrow / Line | A / L | `Shift` snaps to 45° |
 | Rectangle / Ellipse | R / O | `Shift` gives a square or circle |
 | Text | T | Click and type; double-click existing text to edit it |
@@ -99,14 +99,17 @@ you can move, restyle or delete.
 
 Other controls:
 
+- **Pen pressure:** the pen's style popup sets how wide the line is at the lightest touch
+  (**Pressure start**) and at full pressure (**Pressure end**), in % of the thickness. A small
+  preview shows the result, and selected pen strokes follow.
 - **Smoothing:** the pen's and highlighter's style popups have a **Smoothing** slider (Off to
   10, gentle by default) that evens out shaky lines while you draw.
 - **Your own shortcuts:** **Settings › Shortcuts** lists every key you can change, for capturing,
   the editor, the drawing tools and videos. Click a field and press the new key; `×` leaves it
   without one, and `↺` brings the default back. If two shortcuts would clash, it says which. The
   keys in this README are the defaults.
-- **Size and colour:** `[` and `]` make the current tool smaller or larger: brushes, lines, text,
-  steps and pixelation (on a German keyboard, `AltGr+8` and `AltGr+9`). Hold `Alt` and
+- **Size and colour:** `[` and `]` make the current tool smaller or larger: brushes, the eraser, lines,
+  text, steps and pixelation (on a German keyboard, `AltGr+8` and `AltGr+9`). Hold `Alt` and
   click to pick a colour from the capture. Each tool's style popup also has an **Outline** row
   that draws a second colour around strokes, shapes and text, so they stand out on any
   background. Every tool remembers its settings, and the editor starts with the tool you used

@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
+import numpy as np
+from PySide6.QtCore import QLineF, QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import (QBrush, QColor, QFont, QImage, QPainter, QPainterPath,
                            QPainterPathStroker, QPen, QPolygonF, QTextCharFormat, QTextCursor,
                            QTextOption, QTransform)
@@ -85,50 +86,123 @@ class Annotation:
 
 
 # --------------------------------------------------------------------- strokes
-def _poly_area(pts: list[QPointF]) -> float:
-    return sum(a.x() * b.y() - b.x() * a.y() for a, b in zip(pts, pts[1:] + pts[:1]))
+INK_TOLERANCE = 0.02        # how far ink outlines may stray from the true curve, in image pixels
+PEN_PRESSURE = (25, 175)     # line width at the lightest touch and at full pressure, in % of the size
+INK_SECTION = 100           # samples per section of a pressure stroke's outline
 
 
-_ELLIPSE_SIGN = 0.0
+def _ink_outline(path: QPainterPath, samples: list[tuple[float, float, float]],
+                 first: int = 0, last: int | None = None, grow: float = 0.0) -> None:
+    """Add the outline of a line whose width changes: samples are (x, y, width), dense in curves.
+
+    One polygon goes along the left side, around the end and back along the right side. Its edges
+    are smooth and quick to fill, unlike those of many overlapping discs, whose half-covered edge
+    pixels add up to a hard, jagged edge.
+
+    With first and last, only that section is added. Sections meet in exactly the same edge, so
+    a long line can be put together from finished ones."""
+    last = len(samples) - 1 if last is None else last
+    lead = 1 if first > 0 else 0                 # the neighbours give the direction at the ends
+    a = np.array(samples[first - lead:last + 2], float)
+    pos, r = a[:, :2], np.maximum(0.35, a[:, 2] / 2) + grow
+    if len(a) == 1:
+        path.addEllipse(QPointF(*pos[0]), r[0], r[0])
+        return
+    way = np.diff(pos, axis=0)
+    way /= np.hypot(way[:, 0], way[:, 1])[:, None]
+    # at a corner, or where the line goes straight back, one piece ends and another begins,
+    # both with round ends
+    corners = set((np.flatnonzero((way[:-1] * way[1:]).sum(1) < 0.7) + 1).tolist())
+    start, end = lead, lead + last - first
+    stops = [start, *sorted(c for c in corners if start < c < end), end]
+    for i, j in zip(stops, stops[1:]):
+        _outline_piece(path, pos[i:j + 1], way[i:j], r[i:j + 1],
+                       way[i - 1] if i > 0 and i not in corners else None,
+                       way[j] if j < len(way) and j not in corners else None)
 
 
-def _ellipse_sign() -> float:
-    """Winding direction of QPainterPath.addEllipse, so stamped quads can match it."""
-    global _ELLIPSE_SIGN
-    if not _ELLIPSE_SIGN:
-        p = QPainterPath()
-        p.addEllipse(QPointF(0, 0), 10, 10)
-        poly = p.toFillPolygon()
-        _ELLIPSE_SIGN = math.copysign(1.0, _poly_area([poly.at(i) for i in range(poly.size())]))
-    return _ELLIPSE_SIGN
+def _outline_piece(path: QPainterPath, pos: np.ndarray, way: np.ndarray, r: np.ndarray,
+                   before: np.ndarray | None, after: np.ndarray | None) -> None:
+    """Add the outline of a line without corners: its points, the directions between them and
+    half its width at each point. before and after are the directions in which the line goes
+    on beyond this piece; without them it has a round end.
+
+    All shapes go the same way round, so they add up where they overlap and leave no holes."""
+    tangent = np.vstack((way[:1] + (0 if before is None else before), way[:-1] + way[1:],
+                         way[-1:] + (0 if after is None else after)))
+    tangent /= np.hypot(tangent[:, 0], tangent[:, 1])[:, None]
+    normal = np.column_stack((-tangent[:, 1], tangent[:, 0]))
+    left, right = pos + normal * r[:, None], pos - normal * r[:, None]
+    step = (np.diff(pos, axis=0) * way).sum(1)
+    left_step, right_step = ((np.diff(side, axis=0) * way).sum(1) for side in (left, right))
+
+    def add(*parts: np.ndarray) -> None:
+        path.addPolygon(QPolygonF([QPointF(x, y) for x, y in np.vstack(parts).tolist()]))
+        path.closeSubpath()
+
+    for i, sign, wanted in ((0, -1, before is None), (len(way), 1, after is None)):
+        if wanted:                               # a round end
+            angle = np.linspace(0, math.pi, max(8, math.ceil(math.pi / math.sqrt(8 * INK_TOLERANCE / r[i]))))
+            add(pos[i] + r[i] * sign * (np.cos(angle)[:, None] * -normal[i]
+                                        + np.sin(angle)[:, None] * tangent[i]))
+    # Where the line turns more sharply than its own width, the inner side runs backwards.
+    # There the two halves are added separately.
+    simple = (left_step > 0) & (right_step > 0)
+    for i, j in _runs(simple):
+        if simple[i]:
+            add(right[i:j + 1], left[i:j + 1][::-1])
+            continue
+        for side, moved, inward in ((left, left_step, 1), (right, right_step, -1)):
+            ahead = moved[i:j] > 0
+            for k, m in _runs(ahead):
+                k, m = k + i, m + i
+                if moved[k] > 0:
+                    add(*((pos[k:m + 1], side[k:m + 1][::-1]) if inward > 0 else
+                          (side[k:m + 1], pos[k:m + 1][::-1])))
+                    continue
+                for n in range(k, m):            # two triangles that meet where the turn pivots
+                    f = step[n] / (step[n] - moved[n])
+                    pivot = pos[n:n + 1] + f * (side[n:n + 1] - pos[n:n + 1])
+                    add(pos[n:n + 2][::inward], pivot)
+                    add(side[n:n + 2][::inward], pivot)
 
 
-def _stamp(path: QPainterPath, samples: list[tuple[QPointF, float]]) -> None:
-    """Add a variable-width ink segment: a disc per sample plus a quad between neighbours.
+def _runs(flags: np.ndarray) -> list[tuple[int, int]]:
+    """Where each run of equal flags starts and ends."""
+    edges = (np.flatnonzero(np.diff(flags)) + 1).tolist()
+    return list(zip([0, *edges], [*edges, len(flags)]))
 
-    All sub-paths share one winding direction, so the non-zero fill rule unions them
-    without holes where they overlap.
-    """
-    sign = _ellipse_sign()
-    prev = None
-    for p, w in samples:
-        r = max(0.35, w / 2)
-        path.addEllipse(p, r, r)
-        if prev is not None:
-            q, rq = prev
-            dx, dy = p.x() - q.x(), p.y() - q.y()
-            length = math.hypot(dx, dy)
-            if length > 1e-6:
-                nx, ny = -dy / length, dx / length
-                poly = [QPointF(q.x() + nx * rq, q.y() + ny * rq),
-                        QPointF(p.x() + nx * r, p.y() + ny * r),
-                        QPointF(p.x() - nx * r, p.y() - ny * r),
-                        QPointF(q.x() - nx * rq, q.y() - ny * rq)]
-                if _poly_area(poly) * sign < 0:
-                    poly.reverse()
-                path.addPolygon(QPolygonF(poly))
-                path.closeSubpath()
-        prev = (p, r)
+
+def _curve(pts: list[QPointF]) -> QPainterPath:
+    """The points of a freehand line, joined by quadratic curves through their midpoints."""
+    path = QPainterPath()
+    if not pts:
+        return path
+    path.moveTo(pts[0])
+    if len(pts) == 1:
+        path.lineTo(pts[0] + QPointF(0.01, 0.01))
+    elif len(pts) == 2:
+        path.lineTo(pts[1])
+    else:
+        for i in range(1, len(pts) - 1):
+            path.quadTo(pts[i], (pts[i] + pts[i + 1]) / 2)
+        path.lineTo(pts[-1])
+    return path
+
+
+def _punch(painter: QPainter, size: float, pts: list[QPointF]) -> None:
+    """Rub out what the painter's picture shows along this path."""
+    path = QPainterPath(pts[0])
+    for p in pts[1:]:
+        path.lineTo(p)
+    if len(pts) == 1:
+        path.lineTo(pts[0] + QPointF(0.01, 0.01))
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setCompositionMode(QPainter.CompositionMode_DestinationOut)
+    painter.setPen(QPen(Qt.black, size, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    painter.setBrush(Qt.NoBrush)
+    painter.drawPath(path)
+    painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
 
 
 class StrokeItem(QGraphicsPathItem, Annotation):
@@ -137,10 +211,14 @@ class StrokeItem(QGraphicsPathItem, Annotation):
     Pen strokes drawn with a stylus also record pressure and are filled as a
     variable-width outline, like Windows Ink. Mouse strokes keep a constant width.
 
-    Ink is many small shapes and slow to fill, and the canvas repaints every stroke for each
+    Filling ink takes a while, and the canvas repaints every stroke for each
     new point of the one being drawn. So a finished stroke keeps a picture of itself for the
     canvas, lined up with the screen's pixels, and only redraws it when it or the zoom
     changes. The stroke being drawn ("live") and exports always fill the ink itself.
+
+    The eraser rubs parts out of a pen stroke. The ink stays as it was drawn and the eraser's
+    own strokes are kept with it as "cuts", which are taken out of its picture. So a cut moves
+    with the stroke, only affects ink that was there at the time, and undoes cleanly.
     """
     CACHE_MAX_PIXELS = 2048 * 2048     # bigger (far zoomed in): draw directly, save memory
 
@@ -151,14 +229,31 @@ class StrokeItem(QGraphicsPathItem, Annotation):
         self.highlighter = highlighter
         self.points: list[QPointF] = []
         self.pressures: list[float] | None = [] if pressure and not highlighter else None
-        self._ink = QPainterPath()     # finished segments of a pressure stroke
-        self._ink_wide = QPainterPath()   # the same, widened for the outline
+        self._samples: list[tuple[float, float, float]] = []   # x, y, width along a pressure stroke
+        self._finished: list[QPainterPath] = []   # its finished sections, and the same widened
+        self._sections = 0             # how many sections that is
+        # while it's drawn: each finished section by itself, the open end, and the picture of
+        # the sections that are already in it
+        self._parts: list[list[QPainterPath]] = []
+        self._tail: list[QPainterPath] = []
+        self._live_key = None
+        self._live_masks: list[QImage] = []
+        self._live_done = 0
         self._outline_path: QPainterPath | None = None
-        self._done = 0                 # how many smoothed segments are in _ink
+        self._done = 0                 # how many smoothed segments are in _samples
         self.live = False              # being drawn right now
         self._version = 0              # bumped on every change to how the stroke looks
         self._cache: QImage | None = None
         self._cache_key = None
+        self._last_key = None          # what it was last painted for
+        self._cache_whole = False      # the picture shows all of the stroke
+        self._cache_to = QTransform()  # item -> that picture's pixels
+        self.cuts: list[tuple[float, list[QPointF]]] = []     # (eraser width, its path)
+        self._ink_rect = QRectF()
+        self._centre = (-1, None)      # (version, line segments along the middle)
+        self._sweeping = False         # the eraser is on it
+        self._left = (-1, None, None)  # (version, shape, bounds) of what the cuts leave
+        self.pressure_range = PEN_PRESSURE
         self._alpha = 1.0              # input smoothing: 1 = off, smaller = steadier
         self._smoothed: QPointF | None = None
         self._raw_last: QPointF | None = None
@@ -169,6 +264,11 @@ class StrokeItem(QGraphicsPathItem, Annotation):
         """0 (off) to 10 (strong). Points are evened out as they come in; call finish() when
         the pen lifts so the line ends where it did."""
         self._alpha = 1.0 / (1.0 + 0.6 * max(0, level))
+
+    def set_pressure_range(self, start: int, end: int) -> None:
+        """How wide the line is at the lightest touch and at full pressure, in % of the size."""
+        self.pressure_range = (start, end)
+        self._rebuild()
 
     def finish(self) -> None:
         """The smoothed line trails the pen slightly: let it catch up to the last real point."""
@@ -189,7 +289,8 @@ class StrokeItem(QGraphicsPathItem, Annotation):
 
     def set_live(self, live: bool) -> None:
         self.live = live
-        self._cache = None
+        self._cache = self._live_key = None
+        self._parts, self._live_masks, self._live_done = [], [], 0
         self.update()
 
     def itemChange(self, change, value):
@@ -243,8 +344,9 @@ class StrokeItem(QGraphicsPathItem, Annotation):
             self._rebuild()
 
     def _width(self, i: int) -> float:
-        # a normal writing pressure (~0.5) gives the chosen size; light touches go thin
-        return self.size * min(2.0, 0.25 + 1.5 * self.pressures[i])
+        # with PEN_PRESSURE, a normal writing pressure (~0.5) gives the chosen size
+        start, end = self.pressure_range
+        return self.size * (start + (end - start) * min(1.0, self.pressures[i])) / 100
 
     def _rebuild(self, incremental: bool = False) -> None:
         self._version += 1
@@ -252,38 +354,24 @@ class StrokeItem(QGraphicsPathItem, Annotation):
         if self.pressures is not None:
             self._rebuild_pressure(incremental)
             return
-        path = QPainterPath()
-        if not pts:
-            self.setPath(path)
-            return
-        path.moveTo(pts[0])
-        if len(pts) == 1:
-            path.lineTo(pts[0] + QPointF(0.01, 0.01))
-        elif len(pts) == 2:
-            path.lineTo(pts[1])
-        else:
-            for i in range(1, len(pts) - 1):
-                mid = (pts[i] + pts[i + 1]) / 2
-                path.quadTo(pts[i], mid)
-            path.lineTo(pts[-1])
-        self.setPath(path)
+        self._set_ink(_curve(pts))
 
     def _rebuild_pressure(self, incremental: bool) -> None:
         pts, n, w = self.points, len(self.points), self._width
-        # the outline is the same ink, wider, filled underneath: much cheaper than
-        # stroking the many discs and quads the ink is made of
-        grow = 2 * self.outline_width()
-
-        def stamp(ink: QPainterPath, wide: QPainterPath, a, c, b, wa, wb) -> None:
-            _stamp(ink, self._sample_quad(a, c, b, wa, wb))
-            if grow:     # wider ink needs fewer samples
-                _stamp(wide, self._sample_quad(a, c, b, wa + grow, wb + grow))
-
-        if not incremental:
-            self._ink, self._ink_wide = QPainterPath(), QPainterPath()
-            self._ink.setFillRule(Qt.WindingFill)
-            self._ink_wide.setFillRule(Qt.WindingFill)
-            self._done = 0
+        # the outline is the same ink, wider, filled underneath
+        grows = (0.0, self.outline_width()) if self.outline else (0.0,)
+        if not incremental or len(self._finished) != len(grows):
+            self._samples, self._done, self._sections = [], 0, 0
+            self._finished = [self._new_path() for _ in grows]
+            self._parts = []
+            self._live_key = None
+        if not n:
+            self._outline_path = None
+            self._set_ink(QPainterPath())
+            return
+        samples = self._samples
+        if not samples:
+            samples.append((pts[0].x(), pts[0].y(), w(0)))
         # same curve as mouse strokes: quads through midpoints. Segment i is final
         # once point i + 1 exists, so only the open tail is recomputed per point.
         while self._done < n - 2:
@@ -291,67 +379,277 @@ class StrokeItem(QGraphicsPathItem, Annotation):
             a, wa = (pts[0], w(0)) if i == 1 else ((pts[i - 1] + pts[i]) / 2,
                                                    (w(i - 1) + w(i)) / 2)
             b, wb = (pts[i] + pts[i + 1]) / 2, (w(i) + w(i + 1)) / 2
-            stamp(self._ink, self._ink_wide, a, pts[i], b, wa, wb)
+            for sample in self._sample_quad(a, pts[i], b, wa, wb):
+                if math.hypot(sample[0] - samples[-1][0], sample[1] - samples[-1][1]) > 1e-4:
+                    samples.append(sample)
             self._done += 1
-        path, wide = QPainterPath(self._ink), QPainterPath(self._ink_wide)
+        first = self._sections * INK_SECTION
+        while len(samples) > first + INK_SECTION + 1:      # the next sample is known, too
+            parts = [self._new_path() for _ in grows]
+            for path, part, grow in zip(self._finished, parts, grows):
+                _ink_outline(part, samples, first, first + INK_SECTION, grow)
+                path.addPath(part)
+            if self.live:
+                self._parts.append(parts)
+            self._sections += 1
+            first += INK_SECTION
+        tail = samples[max(0, first - 1):]
+        if n > 1 and math.hypot(pts[-1].x() - tail[-1][0], pts[-1].y() - tail[-1][1]) > 1e-4:
+            tail.append((pts[-1].x(), pts[-1].y(), w(n - 1)))
+        paths = [QPainterPath(path) for path in self._finished]
+        self._tail = [self._new_path() for _ in grows]
+        for path, part, grow in zip(paths, self._tail, grows):
+            _ink_outline(part, tail, min(first, 1), None, grow)
+            path.addPath(part)
+        self._outline_path = paths[1] if self.outline else None
+        self._set_ink(paths[0])
+
+    @staticmethod
+    def _new_path() -> QPainterPath:
+        path = QPainterPath()
         path.setFillRule(Qt.WindingFill)
-        wide.setFillRule(Qt.WindingFill)
-        if n == 1:
-            stamp(path, wide, pts[0], pts[0], pts[0], w(0), w(0))
-        elif n >= 2:
-            a, wa = (pts[0], w(0)) if n == 2 else ((pts[-2] + pts[-1]) / 2,
-                                                   (w(n - 2) + w(n - 1)) / 2)
-            stamp(path, wide, a, (a + pts[-1]) / 2, pts[-1], wa, w(n - 1))
-        self._outline_path = wide if grow else None
+        return path
+
+    def _set_ink(self, path: QPainterPath) -> None:
         self.setPath(path)
+        self._ink_rect = path.controlPointRect()
 
     @staticmethod
     def _sample_quad(a: QPointF, c: QPointF, b: QPointF, wa: float, wb: float):
-        approx = QLineF(a, c).length() + QLineF(c, b).length()
-        steps = max(1, math.ceil(approx / max(1.0, min(wa, wb) * 0.6)))
+        """Points along a quadratic curve, without its start: as many as its bend and width need."""
+        ax, ay, cx, cy, bx, by = a.x(), a.y(), c.x(), c.y(), b.x(), b.y()
+        bend = math.hypot(ax - 2 * cx + bx, ay - 2 * cy + by)
+        ux, uy, vx, vy = cx - ax, cy - ay, bx - cx, by - cy
+        turn = abs(math.atan2(ux * vy - uy * vx, ux * vx + uy * vy))
+        steps = max(1, math.ceil(math.sqrt(bend / (4 * INK_TOLERANCE))),
+                    math.ceil(turn / math.sqrt(8 * INK_TOLERANCE / max(0.35, wa / 2, wb / 2))))
         out = []
-        for s in range(steps + 1):
-            t = s / steps
+        for i in range(1, steps + 1):
+            t = i / steps
             u = 1 - t
-            out.append((a * (u * u) + c * (2 * u * t) + b * (t * t), wa + (wb - wa) * t))
+            out.append((ax * u * u + cx * 2 * u * t + bx * t * t,
+                        ay * u * u + cy * 2 * u * t + by * t * t, wa + (wb - wa) * t))
         return out
 
     def boundingRect(self) -> QRectF:
-        ow = self.outline_width()
-        return super().boundingRect().adjusted(-ow, -ow, ow, ow)
+        # (Qt's own asks for shape(), which needs this)
+        m = self.outline_width() + (0 if self.pressures is not None else self.size / 2) + 0.5
+        return self._ink_rect.adjusted(-m, -m, m, m)
+
+    # -------------------------------------------------------------- eraser
+    def near(self, a: QPointF, b: QPointF, radius: float) -> bool:
+        """Would an eraser of this radius, going from a to b, touch the line as it was drawn?"""
+        reach = radius + self.outline_width() + 1 + (
+            self.size / 2 if not self.pressures else
+            self.size * min(2.0, 0.25 + 1.5 * max(self.pressures)) / 2)
+        box = QRectF(a, b).normalized().adjusted(-reach, -reach, reach, reach)
+        if not self.points or not box.intersects(self.boundingRect()):
+            return False
+        if self._centre[0] != self._version:
+            lines = []
+            for poly in _curve(self.points).toSubpathPolygons():
+                pts = [(p.x(), p.y()) for p in poly]
+                lines += [p + q for p, q in zip(pts, pts[1:])]
+            self._centre = (self._version, np.array(lines, float))
+        seg = self._centre[1]
+        start, along = seg[:, :2], seg[:, 2:] - seg[:, :2]
+        length2 = np.maximum((along ** 2).sum(1), 1e-12)
+        steps = max(1, math.ceil(QLineF(a, b).length() / max(1.0, radius / 2)))
+        for i in range(steps + 1):
+            p = a + (b - a) * (i / steps)
+            d = np.array([p.x(), p.y()]) - start
+            t = np.clip((d * along).sum(1) / length2, 0, 1)
+            if (((d - along * t[:, None]) ** 2).sum(1) <= reach * reach).any():
+                return True
+        return False
+
+    def erase(self, a: QPointF, b: QPointF, size: float) -> None:
+        """Rub out along a to b. One sweep of the eraser is one cut, unless it left the stroke
+        in between. Call settle_cuts() at the end of the sweep."""
+        if self._sweeping and self.cuts[-1][1][-1] == a:
+            if a != b:
+                self.cuts[-1][1].append(QPointF(b))
+        else:
+            self.cuts.append((size, [QPointF(a)] if a == b else [QPointF(a), QPointF(b)]))
+        self._sweeping = True
+        if self._cache is not None:
+            p = QPainter(self._cache)       # quicker than filling all the ink again
+            p.setTransform(self._cache_to)
+            _punch(p, size, [a, b] if a != b else [a])
+            p.end()
+        self.update()
+
+    def set_cuts(self, cuts) -> None:
+        self.cuts = [(size, list(pts)) for size, pts in cuts]
+        self._sweeping = False
+        self._version += 1
+        self._cache = None
+        self.update()
+
+    def _coverage(self, *groups) -> tuple[list[np.ndarray], float]:
+        """How opaque the ink is, 0 to 255 for every pixel of boundingRect(), after each of
+        these groups of cuts, taken out one after the other. Also the scale of the pixels
+        (below 1 for very large strokes)."""
+        r = self.boundingRect()
+        scale = min(1.0, math.sqrt(self.CACHE_MAX_PIXELS / max(1.0, r.width() * r.height())))
+        img = QImage(max(1, math.ceil(r.width() * scale)), max(1, math.ceil(r.height() * scale)),
+                     QImage.Format_ARGB32_Premultiplied)
+        img.fill(Qt.transparent)
+        p = QPainter(img)
+        p.scale(scale, scale)
+        p.translate(-r.topLeft())
+        self._paint_ink(p)
+        out = []
+        for cuts in groups:
+            for size, pts in cuts:
+                _punch(p, size, pts)
+            px = np.frombuffer(img.constBits(), np.uint32)
+            px = px.reshape(img.height(), img.bytesPerLine() // 4)[:, :img.width()]
+            out.append((px >> 24).astype(np.int16))
+        p.end()
+        return out, scale
+
+    def settle_cuts(self, before) -> bool | None:
+        """After a sweep of the eraser that began with these cuts: True if the stroke lost
+        some of its ink, None if it lost all that was left, False if nothing changed."""
+        (was, now), scale = self._coverage(before, self.cuts[len(before):])
+        if np.count_nonzero(now > 64) < 3 * scale * scale:     # nothing but a stray pixel
+            return None
+        # (going over the soft edge of an old cut again takes up to a quarter of a pixel more)
+        return bool((was - now > 72).any())
+
+    def _what_is_left(self) -> tuple[QPainterPath, QRectF]:
+        """Shape and bounds of the ink that the cuts leave, to click it and to frame it."""
+        if self._left[0] != self._version:
+            (ink,), scale = self._coverage(self.cuts)
+            ink = ink > 0
+            step = max(1, math.ceil(max(ink.shape) / 500))      # coarse is fine for clicks
+            h, w = (math.ceil(n / step) * step for n in ink.shape)
+            full = np.zeros((h, w), bool)
+            full[:ink.shape[0], :ink.shape[1]] = ink
+            blocks = full.reshape(h // step, step, w // step, step).any(axis=(1, 3))
+            cell, o = step / scale, self.boundingRect().topLeft()
+            path, bounds = QPainterPath(), QRectF()
+            for y, line in enumerate(blocks):
+                edges = np.flatnonzero(np.diff(np.concatenate(([0], line.astype(np.int8), [0]))))
+                for x0, x1 in zip(edges[::2].tolist(), edges[1::2].tolist()):
+                    path.addRect(QRectF(o.x() + x0 * cell, o.y() + y * cell, (x1 - x0) * cell, cell))
+            ys, xs = np.flatnonzero(ink.any(1)), np.flatnonzero(ink.any(0))
+            if len(ys):
+                bounds = QRectF(o.x() + xs[0] / scale, o.y() + ys[0] / scale,
+                                (xs[-1] - xs[0] + 1) / scale, (ys[-1] - ys[0] + 1) / scale)
+            self._left = (self._version, path, bounds)
+        return self._left[1], self._left[2]
+
+    def shape(self) -> QPainterPath:
+        return self._what_is_left()[0] if self.cuts and not self._sweeping else super().shape()
 
     def paint_rect(self) -> QRectF:
+        if self.cuts:
+            return self.mapRectToScene(self._what_is_left()[1])
         m = self.outline_width() + (0 if self.pressures is not None else self.size / 2) + 0.5
         return self.mapRectToScene(self.path().boundingRect().adjusted(-m, -m, m, m))
 
     def paint(self, painter: QPainter, option, widget=None) -> None:
         dt = painter.deviceTransform()      # item -> screen pixels, display scaling included
-        if widget is None or self.live or dt.isRotating():
-            self._paint_ink(painter)        # export, or the stroke being drawn
-            return
         dev = dt.mapRect(self.boundingRect())
-        if dev.isEmpty() or dev.width() * dev.height() > self.CACHE_MAX_PIXELS:
-            self._paint_ink(painter)
+        big = dev.isEmpty() or dev.width() * dev.height() > self.CACHE_MAX_PIXELS
+        if self.live and widget is not None and self._parts and not self.cuts and not dt.isRotating():
+            self._paint_live(painter, dt, dev)
             return
+        if not self.cuts and (widget is None or self.live or dt.isRotating() or big):
+            self._paint_ink(painter)        # export, or the stroke being drawn
+            self._paint_frame(painter)
+            return
+        if self.cuts:
+            # cuts need a picture to be taken out of, so make it no larger than what shows
+            if widget is None:
+                dev &= QRectF(0, 0, painter.device().width(), painter.device().height())
+            elif big:
+                seen = widget.parentWidget().mapToScene(widget.rect()).boundingRect()
+                dev &= dt.mapRect(self.mapRectFromScene(seen))
+            if dev.isEmpty():
+                return
         ox, oy = math.floor(dev.left()), math.floor(dev.top())
         to_cache = dt * QTransform.fromTranslate(-ox, -oy)
         key = (self._version, self.isSelected(), round(to_cache.m11(), 6),
-               round(to_cache.m22(), 6), round(to_cache.dx(), 3), round(to_cache.dy(), 3))
-        if self._cache is None or key != self._cache_key:
+               round(to_cache.m22(), 6), round(to_cache.dx(), 3), round(to_cache.dy(), 3),
+               math.ceil(dev.right()) - ox, math.ceil(dev.bottom()) - oy)
+        if not self.cuts and key != self._cache_key and key != self._last_key:
+            # new here: while moving or zooming the view, a picture would never be used again
+            self._last_key = key
+            self._paint_ink(painter)
+            self._paint_frame(painter)
+            return
+        img = self._cache
+        if (self.cuts and img is not None and self._cache_whole and not big
+                and widget is not None and key[:4] == self._cache_key[:4]):
+            # only moved: the same picture, to the nearest pixel
+            self._put(painter, dt, round(dt.dx() - self._cache_to.dx()),
+                      round(dt.dy() - self._cache_to.dy()), img)
+            return
+        if img is None or key != self._cache_key:
             img = QImage(math.ceil(dev.right()) - ox + 1, math.ceil(dev.bottom()) - oy + 1,
                          QImage.Format_ARGB32_Premultiplied)
             img.fill(Qt.transparent)
             p = QPainter(img)
             p.setTransform(to_cache)
             self._paint_ink(p)
+            for size, pts in self.cuts:
+                _punch(p, size, pts)
+            self._paint_frame(p)
             p.end()
-            self._cache, self._cache_key = img, key
-        # put the picture 1:1 onto the screen pixels it was drawn for
+            if widget is not None:
+                self._cache, self._cache_key, self._cache_to = img, key, to_cache
+                self._cache_whole = not big
+        self._put(painter, dt, ox, oy, img)
+
+    @staticmethod
+    def _put(painter: QPainter, dt: QTransform, x: int, y: int, img: QImage) -> None:
+        """Put a picture 1:1 onto the screen pixels it was drawn for."""
         scaling = painter.worldTransform().inverted()[0] * dt
         painter.save()
         painter.setWorldTransform(scaling.inverted()[0])
-        painter.drawImage(QPointF(ox, oy), self._cache)
+        painter.drawImage(QPointF(x, y), img)
         painter.restore()
+
+    def _paint_live(self, painter: QPainter, dt: QTransform, dev: QRectF) -> None:
+        """Paint a pressure stroke while it's drawn: its finished sections stay in a picture, so
+        however long it gets, only the open end is new. Sections meet in the same edge; adding up
+        how much of each pixel they cover makes that edge disappear."""
+        def cover(img: QImage, paths, x: int = 0, y: int = 0) -> None:
+            p = QPainter(img)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setCompositionMode(QPainter.CompositionMode_Plus)
+            p.setTransform(dt * QTransform.fromTranslate(-x, -y))
+            for path in paths:
+                p.fillPath(path, Qt.black)
+            p.end()
+
+        device = painter.device()
+        size = (round(device.width() * device.devicePixelRatio()),
+                round(device.height() * device.devicePixelRatio()))
+        key = (size, dt.m11(), dt.m22(), dt.dx(), dt.dy())
+        if key != self._live_key:
+            self._live_key, self._live_done = key, 0
+            self._live_masks = [QImage(*size, QImage.Format_ARGB32_Premultiplied) for _ in self._tail]
+            for mask in self._live_masks:
+                mask.fill(Qt.transparent)
+        new = self._parts[self._live_done:]
+        self._live_done = len(self._parts)
+        area = dev.toAlignedRect().adjusted(-1, -1, 1, 1) & QRect(0, 0, *size)
+        if area.isEmpty():
+            return
+        for i in reversed(range(len(self._tail))):         # the outline lies underneath
+            if new:
+                cover(self._live_masks[i], [part[i] for part in new])
+            img = self._live_masks[i].copy(area)
+            cover(img, [self._tail[i]], area.x(), area.y())
+            p = QPainter(img)
+            p.setCompositionMode(QPainter.CompositionMode_SourceIn)
+            p.fillRect(img.rect(), self.outline if i else self.color)
+            p.end()
+            self._put(painter, dt, area.x(), area.y(), img)
 
     def _paint_ink(self, painter: QPainter) -> None:
         painter.setRenderHint(QPainter.Antialiasing)
@@ -371,15 +669,21 @@ class StrokeItem(QGraphicsPathItem, Annotation):
         painter.setPen(self.pen())
         painter.setBrush(self.brush() if filled else Qt.NoBrush)
         painter.drawPath(self.path())
+
+    def _paint_frame(self, painter: QPainter) -> None:
         if self.isSelected():
             painter.setPen(QPen(QColor(0, 120, 212), 0, Qt.DashLine))
             painter.setBrush(Qt.NoBrush)
-            painter.drawRect(self.path().boundingRect())
+            painter.drawRect(self._what_is_left()[1] if self.cuts else self.path().boundingRect())
 
     def get_state(self) -> dict:
         st = self.base_state()
         st["points"] = [_pt(p) for p in self.points]
         st["pressures"] = None if self.pressures is None else list(self.pressures)
+        if self.pressures is not None:
+            st["pressure_range"] = list(self.pressure_range)
+        if self.cuts:
+            st["cuts"] = [{"size": size, "points": [_pt(p) for p in pts]} for size, pts in self.cuts]
         return st
 
     def set_state(self, st: dict) -> None:
@@ -387,8 +691,10 @@ class StrokeItem(QGraphicsPathItem, Annotation):
         self.points = [QPointF(*p) for p in st["points"]]
         pr = st.get("pressures")
         self.pressures = None if pr is None or self.highlighter else list(pr)
+        self.pressure_range = tuple(st.get("pressure_range") or PEN_PRESSURE)
         self._apply_pen()
         self._rebuild()
+        self.set_cuts([(c["size"], [QPointF(*p) for p in c["points"]]) for c in st.get("cuts", ())])
 
 
 # ----------------------------------------------------------------- line/arrow

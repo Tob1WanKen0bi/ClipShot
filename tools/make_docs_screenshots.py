@@ -567,7 +567,8 @@ def shot_popup(ed: EditorWindow) -> None:
     color, size = ed._styles["pen"]
     popup = offscreen(StylePopup(ed, "pen", color, size, lambda c, s: None,
                                  ed.tool_outline("pen"), lambda c: None,
-                                 ed._smoothing.get("pen"), lambda v: None))
+                                 ed._smoothing.get("pen"), lambda v: None,
+                                 pressure=ed.pen_pressure()))
     popup.adjustSize()
     popup.show()
     settle()

@@ -23,7 +23,7 @@ from ..document import Doc
 from ..library import TRAY_LIMIT, CaptureList, copy_file_to_clipboard, show_in_folder
 from .canvas import CanvasView
 from .commands import AddCommand, CropCommand, MoveCommand, RemoveCommand, StateCommand
-from .items import OUTLINE_KINDS, ImageItem, StepItem, item_from_state
+from .items import OUTLINE_KINDS, PEN_PRESSURE, ImageItem, StepItem, StrokeItem, item_from_state
 from .video import VideoPage
 
 INK_COLORS = ["#000000", "#FFFFFF", "#7A7574", "#E81123", "#FF8C00", "#FFE100",
@@ -40,7 +40,8 @@ TOOLS = [
     ("select", "Select & move{key}", None),
     ("pen", "Ballpoint pen{key}", ("#E81123", 4, (1, 30), "Thickness")),
     ("highlighter", "Highlighter{key}", ("#FFF100", 18, (6, 48), "Thickness")),
-    ("eraser", "Eraser – removes whole strokes{key}", None),
+    ("eraser", "Eraser{key} – rubs out pen strokes, removes other marks whole",
+     ("#000000", 20, (4, 120), "Size")),
     None,
     ("arrow", "Arrow{key} – Shift snaps to 45°", ("#E81123", 5, (1, 20), "Thickness")),
     ("line", "Line{key} – Shift snaps to 45°", ("#E81123", 4, (1, 20), "Thickness")),
@@ -54,6 +55,7 @@ TOOLS = [
     ("crop", "Crop or enlarge the canvas{key}", None),
 ]
 TOOL_INFO = {t[0]: t for t in TOOLS if t}
+COLORLESS = {"blur", "eraser"}             # these only have a size
 PAGES = {"image": 0, "video": 1, "empty": 2}
 
 
@@ -69,17 +71,45 @@ def _canvas(img: QImage, rect: QRect) -> QImage:
     return out
 
 
+class PressurePreview(QWidget):
+    """A pen stroke from the lightest touch to full pressure."""
+
+    def __init__(self, color: QColor, size: int, pressure: tuple[int, int]) -> None:
+        super().__init__()
+        self.color, self.thickness, self.pressure = color, size, pressure
+        self.setFixedHeight(52)
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        # sizes that don't fit are shown smaller
+        scale = min(1.0, (self.height() - 14) / max(1.0, self.thickness * self.pressure[1] / 100))
+        p.scale(scale, scale)
+        w, h = self.width() / scale, self.height() / scale
+        edge = 4 / scale + self.thickness
+        stroke = StrokeItem(self.color, self.thickness, pressure=True)
+        stroke.pressure_range = self.pressure
+        n = 60
+        stroke.points = [QPointF(edge + (w - 2 * edge) * i / n,
+                                 h / 2 + 5 / scale * math.sin(i / n * 2 * math.pi)) for i in range(n + 1)]
+        stroke.pressures = [i / n for i in range(n + 1)]
+        stroke.set_style(self.color, self.thickness)
+        p.fillPath(stroke.path(), self.color)
+
+
 class StylePopup(QFrame):
     """Flyout with colour swatches and a size slider, the pen's menu."""
 
     def __init__(self, parent, tool: str, color: QColor, size: int, on_change,
                  outline: QColor | None = None, on_outline=None,
-                 smoothing: int | None = None, on_smoothing=None) -> None:
+                 smoothing: int | None = None, on_smoothing=None,
+                 pressure: tuple[int, int] | None = None, on_pressure=None) -> None:
         super().__init__(parent, Qt.Popup)
         _, label, (dcol, dsize, (lo, hi), size_label) = TOOL_INFO[tool]
         self.on_change = on_change
         self.on_outline = on_outline
         self.on_smoothing = on_smoothing
+        self.on_pressure = on_pressure
         self.color = QColor(color)
         self.outline = outline
         self.setFrameShape(QFrame.StyledPanel)
@@ -90,7 +120,7 @@ class StylePopup(QFrame):
         title.setStyleSheet("font-weight:600;")
         lay.addWidget(title)
 
-        if tool != "blur":
+        if tool not in COLORLESS:
             grid = QGridLayout()
             grid.setSpacing(6)
             colors = HIGHLIGHT_COLORS if tool == "highlighter" else INK_COLORS
@@ -140,6 +170,35 @@ class StylePopup(QFrame):
             srow.addWidget(self.smooth_value)
             lay.addLayout(srow)
 
+        # how much a pen's pressure changes the width
+        self.preview: PressurePreview | None = None
+        if pressure is not None:
+            grid = QGridLayout()
+            grid.setVerticalSpacing(6)
+            self.pressure_sliders, self.pressure_values = [], []
+            for i, (text, ends, tip) in enumerate((
+                    ("Pressure start", (0, 100), "Line width at the lightest touch, in % of the thickness"),
+                    ("Pressure end", (100, 200), "Line width at full pressure, in % of the thickness"))):
+                slider = QSlider(Qt.Horizontal)
+                slider.setRange(*ends)
+                slider.setPageStep(10)
+                slider.setValue(pressure[i])
+                slider.setMinimumWidth(130)
+                slider.setToolTip(tip)
+                value = QLabel(f"{pressure[i]}%")
+                value.setMinimumWidth(38)
+                slider.valueChanged.connect(self._pressed)
+                name = QLabel(text)
+                name.setToolTip(tip)
+                for column, widget in enumerate((name, slider, value)):
+                    grid.addWidget(widget, i, column)
+                self.pressure_sliders.append(slider)
+                self.pressure_values.append(value)
+            lay.addLayout(grid)
+            self.preview = PressurePreview(self.color, size, pressure)
+            self.preview.setToolTip("From the lightest touch to full pressure, with a pen or tablet")
+            lay.addWidget(self.preview)
+
         self.outline_buttons: list[tuple[QToolButton, str | None]] = []
         if tool in OUTLINE_KINDS:
             # a second colour around the strokes keeps them readable on any background
@@ -175,6 +234,15 @@ class StylePopup(QFrame):
         if self.on_smoothing:
             self.on_smoothing(v)
 
+    def _pressed(self) -> None:
+        start, end = (s.value() for s in self.pressure_sliders)
+        for label, v in zip(self.pressure_values, (start, end)):
+            label.setText(f"{v}%")
+        self.preview.pressure = (start, end)
+        self.preview.update()
+        if self.on_pressure:
+            self.on_pressure(start, end)
+
     def _mark_outline(self) -> None:
         current = self.outline.name().upper() if self.outline is not None else None
         for b, c in self.outline_buttons:
@@ -206,6 +274,9 @@ class StylePopup(QFrame):
 
     def _sized(self, v: int) -> None:
         self.value.setText(str(v))
+        if self.preview is not None:
+            self.preview.thickness = v
+            self.preview.update()
         self.on_change(self.color, v)
 
 
@@ -229,7 +300,7 @@ class SwatchButton(QToolButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         text = self.palette().color(QPalette.WindowText)
-        if self.editor.view.tool != "blur":
+        if self.editor.view.tool not in COLORLESS:
             center = QPointF(self.width() / 2, 19)
             outline = self.editor.tool_outline(self.editor.view.tool)
             if outline is not None:
@@ -328,6 +399,7 @@ class EditorWindow(QMainWindow):
         self._styles: dict[str, tuple[QColor, int]] = {}
         self._outlines: dict[str, QColor] = {}
         self._smoothing = {t: settings.tool_smoothing(t, DEFAULT_SMOOTHING) for t in SMOOTH_TOOLS}
+        self._pen_pressure = settings.pen_pressure(PEN_PRESSURE)
         for name, info in TOOL_INFO.items():
             if info[2]:
                 col, size = settings.tool_style(name, info[2][0], info[2][1])
@@ -632,7 +704,8 @@ class EditorWindow(QMainWindow):
         for name, b in self.tool_buttons.items():
             _, tip, style = TOOL_INFO[name]
             b.setToolTip(tip.format(key=self._key_tip(f"tool_{name}"))
-                         + ("\nClick again for colour & size" if style else ""))
+                         + ("" if not style else "\nClick again for the size" if name in COLORLESS
+                            else "\nClick again for colour & size"))
         sizes = " and ".join(filter(None, (self._keys["thinner"], self._keys["thicker"])))
         self.swatch.setToolTip("Colour and size of the current tool\n"
                                + (f"{sizes} make it smaller or larger · " if sizes else "")
@@ -998,7 +1071,8 @@ class EditorWindow(QMainWindow):
         color, size = self._styles[name]
         popup = StylePopup(self, name, color, size, lambda c, s: self._style_changed(name, c, s),
                            self.tool_outline(name), lambda c: self._outline_changed(name, c),
-                           self._smoothing.get(name), lambda v: self._smoothing_changed(name, v))
+                           self._smoothing.get(name), lambda v: self._smoothing_changed(name, v),
+                           self._pen_pressure if name == "pen" else None, self._pressure_changed)
         btn = anchor or self.tool_buttons[name]
         popup.adjustSize()
         pos = btn.mapToGlobal(QPoint(btn.width() + 6, 0))
@@ -1080,8 +1154,19 @@ class EditorWindow(QMainWindow):
         self._smoothing[tool] = level        # for new strokes; drawn ones stay as they are
         self.settings.set_tool_smoothing(tool, level)
 
+    def _pressure_changed(self, start: int, end: int) -> None:
+        self._pen_pressure = (start, end)
+        self.settings.set_pen_pressure(start, end)
+        targets = [it for it in self.scene.selectedItems()
+                   if isinstance(it, StrokeItem) and it.pressures is not None]
+        if targets:
+            old = [it.get_state() for it in targets]
+            for it in targets:
+                it.set_pressure_range(start, end)
+            self.push(StateCommand(targets, old, [it.get_state() for it in targets], "Pen pressure"))
+
     def _refresh_tool_icon(self, name: str) -> None:
-        underline = self._styles[name][0] if name in self._styles and name != "blur" else None
+        underline = self._styles[name][0] if name in self._styles and name not in COLORLESS else None
         self.tool_buttons[name].setIcon(icons.icon(name, underline=underline))
 
     # ----------------------------------------------------------- canvas API
@@ -1093,6 +1178,9 @@ class EditorWindow(QMainWindow):
 
     def tool_smoothing(self, tool: str) -> int:
         return self._smoothing.get(tool, 0)
+
+    def pen_pressure(self) -> tuple[int, int]:
+        return self._pen_pressure
 
     def next_z(self, tool: str) -> float:
         self._z += 1

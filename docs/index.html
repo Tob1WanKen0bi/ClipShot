@@ -327,7 +327,7 @@
         <p class="muted" style="margin-top:16px">Every tool is listed in the <a href="#shortcuts">shortcuts</a>.</p>
       </div>
       <figure class="shot plain">
-        <a class="zoom" href="img/editor-pen-style.webp"><img src="img/editor-pen-style.webp" width="441" height="412" loading="lazy" alt="The pen's options next to the tool bar: twelve colour swatches, More colours, a Thickness slider at 4, a Smoothing slider at 3, and Outline colours."></a>
+        <a class="zoom" href="img/editor-pen-style.webp"><img src="img/editor-pen-style.webp" width="441" height="530" loading="lazy" alt="The pen's options next to the tool bar: twelve colour swatches, More colours, a Thickness slider at 4, a Smoothing slider at 3, Pressure start at 25% and Pressure end at 175% with a preview of the line, and Outline colours."></a>
       </figure>
     </article>
 
@@ -657,7 +657,7 @@ bash install-linux.sh</code></pre>
               <li>Pick a tool on the left: <strong>Arrow</strong> (<kbd>A</kbd>), <strong>Text</strong> (<kbd>T</kbd>) or <strong>Step</strong> (<kbd>N</kbd>).</li>
               <li>Drag for an arrow; click and type for text; click once per step for numbered circles.</li>
               <li>To change colour or size, click the active tool again. <kbd>[</kbd> and <kbd>]</kbd> make it smaller or larger, text too.</li>
-              <li>To move or change something later, use <strong>Select</strong> (<kbd>V</kbd>). Double-click text to edit it.</li>
+              <li>To move or change something later, use <strong>Select</strong> (<kbd>V</kbd>). Drag a rectangle around several marks to move them together. Double-click text to edit it.</li>
             </ol>
           </div>
         </details>
@@ -780,10 +780,10 @@ bash install-linux.sh</code></pre>
           <table class="tools-table">
             <thead><tr><th scope="col">Tool</th><th scope="col">Key</th><th scope="col">Good to know</th></tr></thead>
             <tbody>
-              <tr><td><span class="tool-name"><svg class="icon"><use href="#i-select"/></svg>Select</span></td><td class="keys"><kbd>V</kbd></td><td class="wrap">Move and resize with the handles. <kbd>Del</kbd> deletes, the arrow keys nudge.</td></tr>
-              <tr><td><span class="tool-name"><svg class="icon"><use href="#i-pen"/></svg>Ballpoint pen</span></td><td class="keys"><kbd>B</kbd></td><td class="wrap">Smooth freehand ink. With a pen or tablet, pressing harder draws thicker, and the pen's eraser end erases.</td></tr>
+              <tr><td><span class="tool-name"><svg class="icon"><use href="#i-select"/></svg>Select</span></td><td class="keys"><kbd>V</kbd></td><td class="wrap">Move and resize with the handles. Drag a rectangle from an empty spot to select several marks, then drag anywhere inside the dashed frame to move them together; <kbd>Shift</kbd> adds to the selection, <kbd>Ctrl</kbd> removes from it. <kbd>Del</kbd> deletes, the arrow keys nudge.</td></tr>
+              <tr><td><span class="tool-name"><svg class="icon"><use href="#i-pen"/></svg>Ballpoint pen</span></td><td class="keys"><kbd>B</kbd></td><td class="wrap">Smooth freehand ink. With a pen or tablet, pressing harder draws thicker (the pen's options set how thin it starts and how thick it gets), and the pen's eraser end erases.</td></tr>
               <tr><td><span class="tool-name"><svg class="icon"><use href="#i-highlighter"/></svg>Highlighter</span></td><td class="keys"><kbd>H</kbd></td><td class="wrap">See-through colour, always under the ink.</td></tr>
-              <tr><td><span class="tool-name"><svg class="icon"><use href="#i-eraser"/></svg>Eraser</span></td><td class="keys"><kbd>E</kbd></td><td class="wrap">Removes whole strokes and shapes.</td></tr>
+              <tr><td><span class="tool-name"><svg class="icon"><use href="#i-eraser"/></svg>Eraser</span></td><td class="keys"><kbd>E</kbd></td><td class="wrap">Rubs out the part of a pen stroke you go over. Highlighter strokes, shapes and other marks go as a whole. Click it again for its size.</td></tr>
               <tr><td><span class="tool-name"><svg class="icon"><use href="#i-arrow"/></svg>Arrow</span> / <span class="tool-name"><svg class="icon"><use href="#i-line"/></svg>Line</span></td><td class="keys"><kbd>A</kbd> / <kbd>L</kbd></td><td class="wrap">Hold <kbd>Shift</kbd> for steps of 45°.</td></tr>
               <tr><td><span class="tool-name"><svg class="icon"><use href="#i-rect"/></svg>Rectangle</span> / <span class="tool-name"><svg class="icon"><use href="#i-ellipse"/></svg>Ellipse</span></td><td class="keys"><kbd>R</kbd> / <kbd>O</kbd></td><td class="wrap">Hold <kbd>Shift</kbd> for a square or a circle.</td></tr>
               <tr><td><span class="tool-name"><svg class="icon"><use href="#i-text"/></svg>Text</span></td><td class="keys"><kbd>T</kbd></td><td class="wrap">Click and type. Double-click existing text to edit it.</td></tr>
@@ -808,7 +808,7 @@ bash install-linux.sh</code></pre>
               <tr><td class="keys"><kbd>Ctrl</kbd><kbd>S</kbd></td><td>Save</td></tr>
               <tr><td class="keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>S</kbd></td><td>Save as…</td></tr>
               <tr><td class="keys"><kbd>Ctrl</kbd><kbd>A</kbd></td><td>Select all marks</td></tr>
-              <tr><td class="keys"><kbd>[</kbd> <kbd>]</kbd></td><td>Current tool smaller / larger: brushes, lines, text, steps. On a German keyboard they are <kbd>AltGr</kbd><kbd>8</kbd> and <kbd>AltGr</kbd><kbd>9</kbd>.</td></tr>
+              <tr><td class="keys"><kbd>[</kbd> <kbd>]</kbd></td><td>Current tool smaller / larger: brushes, the eraser, lines, text, steps. On a German keyboard they are <kbd>AltGr</kbd><kbd>8</kbd> and <kbd>AltGr</kbd><kbd>9</kbd>.</td></tr>
               <tr><td><kbd>Alt</kbd> + click</td><td>Pick a colour from the capture</td></tr>
               <tr><td><kbd>Ctrl</kbd> + wheel</td><td>Zoom</td></tr>
               <tr><td><kbd>Ctrl</kbd><kbd>Space</kbd> + drag</td><td>Zoom with the pen or mouse: up to zoom in, down to zoom out. On a Mac, hold <kbd>⌥</kbd><kbd>Space</kbd>, as <kbd>⌘</kbd><kbd>Space</kbd> opens Spotlight.</td></tr>

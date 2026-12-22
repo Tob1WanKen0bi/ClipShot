@@ -308,6 +308,15 @@ class Settings:
     def set_tool_smoothing(self, tool: str, level: int) -> None:
         self._set(f"tools/{tool}/smoothing", int(level))
 
+    def pen_pressure(self, default: tuple[int, int]) -> tuple[int, int]:
+        """The pen's line width at the lightest touch and at full pressure, in % of its size."""
+        return (max(0, min(100, self._get("tools/pen/pressure_start", default[0], int))),
+                max(100, min(200, self._get("tools/pen/pressure_end", default[1], int))))
+
+    def set_pen_pressure(self, start: int, end: int) -> None:
+        self._set("tools/pen/pressure_start", int(start))
+        self._set("tools/pen/pressure_end", int(end))
+
     @property
     def last_tool(self) -> str:
         """The editor tool in use when it was last closed; it starts with that one again."""

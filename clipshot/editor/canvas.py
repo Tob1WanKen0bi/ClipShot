@@ -1,15 +1,16 @@
 """The drawing canvas: tool handling, selection handles, zoom/pan and the crop overlay."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QCursor, QImage, QPainter, QPainterPath, QPen, \
-    QPixmap, QPointingDevice, QTransform
+from PySide6.QtGui import QBrush, QColor, QCursor, QImage, QPainter, QPainterPath, \
+    QPainterPathStroker, QPen, QPixmap, QPointingDevice, QTransform
 from PySide6.QtWidgets import QApplication, QGraphicsView
 
 from ..theme import IS_MAC
-from .commands import AddCommand, MoveCommand, RemoveCommand, StateCommand
+from .commands import AddCommand, EraseCommand, MoveCommand, StateCommand
 from .items import BlurItem, EllipseItem, LineItem, RectItem, StepItem, StrokeItem, TextItem
 
 ACCENT = QColor(0, 120, 212)
@@ -18,7 +19,7 @@ HANDLE_PX = 9
 BOX_TOOLS = {"rect": RectItem, "ellipse": EllipseItem, "blur": BlurItem}
 # tools whose colour the Alt colour picker sets
 COLOR_TOOLS = {"pen", "highlighter", "arrow", "line", "rect", "ellipse", "text", "step"}
-BRUSH_TOOLS = {"pen", "highlighter"}       # these show a cursor circle the size of the brush
+BRUSH_TOOLS = {"pen", "highlighter", "eraser"}      # these show a cursor circle the size of the brush
 SCRUB_DOUBLE_PX = 120              # scrubby zoom: dragging this far doubles or halves the zoom
 # held with Space for it. On a Mac Qt calls ⌘ "Control", and ⌘Space is Spotlight's unless Space
 # is pressed first, so ⌥ and ⌃ ("Meta" to Qt) work there too
@@ -26,22 +27,21 @@ SCRUB_KEYS = Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier if IS_MAC els
 CROP_EDGES = [("l", "t"), ("t",), ("r", "t"), ("r",), ("r", "b"), ("b",), ("l", "b"), ("l",)]
 
 
+@dataclass
+class Marquee:
+    """Select tool: a press that becomes a rectangle once the mouse moves."""
+    start: QPointF                 # in the scene
+    press: QPoint                  # in the view
+    hit: object                    # what was under the mouse
+    mode: str                      # "new", "add" (Shift) or "remove" (Ctrl)
+    before: set                    # what was selected
+    rect: QRectF | None = None     # None: hardly moved, so it's a click
+
+
 def annotation_of(item):
     while item is not None and item.parentItem() is not None:
         item = item.parentItem()
     return item if getattr(item, "is_annotation", False) else None
-
-
-def _eraser_cursor() -> QCursor:
-    pm = QPixmap(22, 22)
-    pm.fill(Qt.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(QPen(QColor(0, 0, 0, 200), 1.5))
-    p.setBrush(QColor(255, 255, 255, 170))
-    p.drawEllipse(QRectF(2, 2, 18, 18))
-    p.end()
-    return QCursor(pm, 11, 11)
 
 
 def _picker_cursor() -> QCursor:
@@ -80,14 +80,17 @@ class CanvasView(QGraphicsView):
         self._drawing = None
         self._handle = None          # (item, index, state_before)
         self._move_old: dict | None = None
+        self._group_from: QPointF | None = None   # moving the selection by a spot between its items
+        self._group_moved = False
+        self._marquee: Marquee | None = None      # the selection rectangle being dragged
         self._erased: list = []
-        self._erase_last: QPoint | None = None
+        self._cut: dict = {}         # pen strokes the eraser is on -> their cuts before
+        self._erase_last = QPointF()
         self._pan: QPoint | None = None
         self._space = False
         self._scrub: tuple[QPoint, float, QPointF, Qt.MouseButton] | None = None   # where, zoom, button
         self.crop_rect: QRectF | None = None
         self._crop_drag = None       # ("new", origin) | ("move", offset) | ("edge", index)
-        self._eraser_cursor = _eraser_cursor()
         self._picker_cursor = _picker_cursor()
         self._picking = False        # Alt is held: clicks pick a colour
         self._brush = (None, None)   # (size key, cursor) of the brush circle
@@ -177,6 +180,8 @@ class CanvasView(QGraphicsView):
     # ------------------------------------------------------------- tools
     def set_tool(self, tool: str) -> None:
         self.editor.commit_text_edits()
+        self._cancel_marquee()
+        self._cancel_group_move()
         self.tool = tool
         if tool == "crop":
             self.scene().clearSelection()
@@ -219,10 +224,13 @@ class CanvasView(QGraphicsView):
             if hit is not None and self.tool not in ("pen", "highlighter", "eraser", "crop"):
                 self.viewport().setCursor(Qt.SizeAllCursor)
                 return
+            if self.tool == "select" and self._group_from is None and self._marquee is None \
+                    and self._in_selection(self.mapToScene(view_pos)) \
+                    and not QApplication.queryKeyboardModifiers() & (Qt.ShiftModifier | Qt.ControlModifier):
+                self.viewport().setCursor(Qt.SizeAllCursor)
+                return
         cursors = {"select": Qt.ArrowCursor, "text": Qt.IBeamCursor, "crop": Qt.CrossCursor}
-        if self.tool == "eraser":
-            self.viewport().setCursor(self._eraser_cursor)
-        elif self.tool in BRUSH_TOOLS:
+        if self.tool in BRUSH_TOOLS:
             self.viewport().setCursor(self._brush_cursor())
         else:
             self.viewport().setCursor(cursors.get(self.tool, Qt.CrossCursor))
@@ -308,11 +316,8 @@ class CanvasView(QGraphicsView):
                     or self.tool == "crop" or e.modifiers() & Qt.AltModifier:
                 return False       # Alt + tap picks a colour, through the mouse handler
             if e.pointerType() == QPointingDevice.PointerType.Eraser:
-                self.editor.commit_text_edits()
                 self._pen_erasing = True
-                self._erased = []
-                self._erase_last = None
-                self._erase(vp)
+                self._begin_erase(pos)
                 return True
             if self.tool != "pen" or self._handle_at(vp):
                 return False
@@ -328,6 +333,7 @@ class CanvasView(QGraphicsView):
             self.scene().clearSelection()
             color, size = self.editor.tool_style("pen")
             item = StrokeItem(color, size, pressure=True)
+            item.pressure_range = self.editor.pen_pressure()
             item.set_outline(self.editor.tool_outline("pen"))
             item.set_smoothing(self.editor.tool_smoothing("pen"))
             item.set_live(True)
@@ -339,7 +345,7 @@ class CanvasView(QGraphicsView):
             return True
         if t == QEvent.TabletMove:
             if self._pen_erasing:
-                self._erase(vp)
+                self._erase(pos)
                 return True
             if self._tablet_stroke and self._drawing is not None:
                 self._drawing.add_point(self._scene_pos(pos), e.pressure())
@@ -348,9 +354,7 @@ class CanvasView(QGraphicsView):
         # release
         if self._pen_erasing:
             self._pen_erasing = False
-            if self._erased:
-                self.editor.push(RemoveCommand(self.scene(), self._erased, "Erase"))
-            self._erased = []
+            self._end_erase()
             return True
         if self._tablet_stroke:
             self._tablet_stroke = False
@@ -444,13 +448,11 @@ class CanvasView(QGraphicsView):
             self.wintab.to_front()
             sample = self.wintab.pen_down()
         if sample is not None and sample.eraser:
-            self.editor.commit_text_edits()
             self._wt_erasing = True
-            self._erased = []
-            self._erase_last = None
-            self._erase(pos)
+            self._begin_erase(e.position())
             return
-        h = self._handle_at(pos)
+        remove = self.tool == "select" and bool(e.modifiers() & Qt.ControlModifier)
+        h = None if remove else self._handle_at(pos)      # Ctrl+click on a handle deselects
         if h:
             self._handle = (h[0], h[1], h[0].get_state())
             return
@@ -464,6 +466,19 @@ class CanvasView(QGraphicsView):
         scene = self.scene()
         tool = self.tool
 
+        if tool == "select":
+            add = bool(e.modifiers() & Qt.ShiftModifier)
+            if hit is None and not (add or remove) and self._in_selection(sp):
+                self._group_from, self._group_moved, self._group_press = sp, False, pos
+                self._begin_move()
+                return
+            if hit is None or add or remove:
+                before = set(scene.selectedItems())
+                if not (add or remove):
+                    scene.clearSelection()
+                self._marquee = Marquee(sp, pos, hit, "remove" if remove else "add" if add else "new",
+                                        before)
+                return
         if tool == "select" or (hit is not None and tool not in ("pen", "highlighter", "eraser")):
             super().mousePressEvent(e)
             self._begin_move()
@@ -474,6 +489,7 @@ class CanvasView(QGraphicsView):
             self._wt_stroke = tool == "pen" and sample is not None
             item = StrokeItem(color, size, highlighter=(tool == "highlighter"),
                               pressure=self._wt_stroke)
+            item.pressure_range = self.editor.pen_pressure()
             item.set_outline(self.editor.tool_outline(tool))
             item.set_smoothing(self.editor.tool_smoothing(tool))
             item.set_live(True)
@@ -486,9 +502,7 @@ class CanvasView(QGraphicsView):
             self._drawing = item
             return
         if tool == "eraser":
-            self._erased = []
-            self._erase_last = None
-            self._erase(pos)
+            self._begin_erase(e.position())
             return
 
         scene.clearSelection()
@@ -529,7 +543,7 @@ class CanvasView(QGraphicsView):
         sp = self.mapToScene(pos)
         shift = bool(e.modifiers() & Qt.ShiftModifier)
         if self._wt_erasing:
-            self._erase(pos)
+            self._erase(e.position())
             return
         if self._scrub is not None:
             self._scrub_to(pos)
@@ -548,6 +562,16 @@ class CanvasView(QGraphicsView):
             item.move_handle(idx, item.mapFromScene(sp), shift)
             self.viewport().update()
             return
+        if self._marquee is not None:
+            self._drag_marquee(pos, sp)
+            return
+        if self._group_from is not None:
+            if (pos - self._group_press).manhattanLength() >= QApplication.startDragDistance():
+                self._group_moved = True
+            if self._group_moved:
+                for it, old in self._move_old.items():
+                    it.setPos(old + sp - self._group_from)
+            return
         if self._drawing is not None:
             if self._wt_stroke:
                 self._drawing.add_point(self._scene_pos(e.position()),
@@ -558,7 +582,7 @@ class CanvasView(QGraphicsView):
                 self._drawing.set_end(self._drawing.mapFromScene(sp), shift)
             return
         if self.tool == "eraser" and e.buttons() & Qt.LeftButton:
-            self._erase(pos)
+            self._erase(e.position())
             return
         super().mouseMoveEvent(e)
         if not e.buttons():
@@ -583,9 +607,7 @@ class CanvasView(QGraphicsView):
             return
         if self._wt_erasing:
             self._wt_erasing = False
-            if self._erased:
-                self.editor.push(RemoveCommand(self.scene(), self._erased, "Erase"))
-            self._erased = []
+            self._end_erase()
             return
         if self._crop_drag is not None:
             self._crop_drag = None
@@ -598,13 +620,27 @@ class CanvasView(QGraphicsView):
             if after != before:
                 self.editor.push(StateCommand([item], [before], [after], "Resize"))
             return
+        if self._marquee is not None:
+            m, self._marquee = self._marquee, None
+            if m.rect is None and m.hit is not None:
+                m.hit.setSelected(m.mode == "add")
+            self.viewport().update()
+            self._update_cursor(pos)
+            return
+        if self._group_from is not None:
+            self._group_from = None
+            if self._group_moved:
+                self._end_move()
+            else:                           # a click between the items: nothing there
+                self._move_old = None
+                self.scene().clearSelection()
+            self._update_cursor(pos)
+            return
         if self._drawing is not None:
             self._finish_drawing()
             return
         if self.tool == "eraser":
-            if self._erased:
-                self.editor.push(RemoveCommand(self.scene(), self._erased, "Erase"))
-            self._erased = []
+            self._end_erase()
             return
         super().mouseReleaseEvent(e)
         self._end_move()
@@ -644,21 +680,93 @@ class CanvasView(QGraphicsView):
         self.editor.push(AddCommand(scene, [item], "Add shape"))
         item.setSelected(True)
 
-    def _erase(self, view_pos: QPoint) -> None:
-        # sweep along the segment since the last event so fast swipes don't skip strokes
-        last = self._erase_last if self._erased is not None and self._erase_last else view_pos
-        self._erase_last = view_pos
-        dist = max(abs(view_pos.x() - last.x()), abs(view_pos.y() - last.y()))
-        steps = max(1, dist // 5)
-        r = 9
-        for s in range(steps + 1):
-            x = last.x() + (view_pos.x() - last.x()) * s // steps
-            y = last.y() + (view_pos.y() - last.y()) * s // steps
-            for it in self.items(QRect(x - r, y - r, 2 * r, 2 * r)):
-                top = annotation_of(it)
-                if top is not None and top.scene() is not None:
-                    self.scene().removeItem(top)
-                    self._erased.append(top)
+    def _begin_erase(self, pos: QPointF) -> None:
+        self.editor.commit_text_edits()
+        self.scene().clearSelection()
+        self._erased, self._cut = [], {}
+        self._erase_last = self._scene_pos(pos)
+        self._erase(pos)
+
+    def _erase(self, pos: QPointF) -> None:
+        """The eraser moved here (in the view). It rubs out the parts of pen strokes it goes
+        over; other annotations go as a whole."""
+        last, here = self._erase_last, self._scene_pos(pos)
+        self._erase_last = here
+        size = self.editor.tool_style("eraser")[1]
+        swept = QPainterPath(self.viewportTransform().map(last))
+        swept.lineTo(self.viewportTransform().map(here) + QPointF(0.01, 0.01))
+        pen = QPainterPathStroker()
+        pen.setWidth(max(2.0, size * self.zoom()))
+        pen.setCapStyle(Qt.RoundCap)
+        for it in self.items(pen.createStroke(swept)):
+            top = annotation_of(it)
+            if top is not None and top.scene() is not None and top.kind != "pen":
+                self.scene().removeItem(top)
+                self._erased.append(top)
+        for it in self.editor.annotations():
+            if it.kind != "pen":
+                continue
+            a, b = it.mapFromScene(last), it.mapFromScene(here)
+            if it.near(a, b, size / 2):
+                self._cut.setdefault(it, [(s, list(pts)) for s, pts in it.cuts])
+                it.erase(a, b, size)
+
+    def _end_erase(self) -> None:
+        cut, old, new = [], [], []
+        for it, before in self._cut.items():
+            changed, after = it.settle_cuts(before), it.cuts
+            if changed:
+                cut.append(it)
+                old.append(before)
+                new.append(after)
+                continue
+            it.set_cuts(before)
+            if changed is None:              # all gone: undo brings back what there was
+                self._erased.append(it)
+        if self._erased or cut:
+            self.editor.push(EraseCommand(self.scene(), self._erased, cut, old, new))
+        self._erased, self._cut = [], {}
+
+    def _drag_marquee(self, pos: QPoint, sp: QPointF) -> None:
+        """Select what the rectangle touches, while it's being dragged. Shift adds that to what
+        was selected before, Ctrl takes it away."""
+        m = self._marquee
+        if m.rect is None and (pos - m.press).manhattanLength() < QApplication.startDragDistance():
+            return
+        m.rect = QRectF(m.start, sp).normalized()
+        area = QPainterPath()
+        area.addRect(m.rect)
+        inside = {annotation_of(it) for it in self.items(self.viewportTransform().map(area))} - {None}
+        chosen = {"new": inside, "add": m.before | inside, "remove": m.before - inside}[m.mode]
+        for it in self.editor.annotations():
+            if it.isSelected() != (it in chosen):
+                it.setSelected(it in chosen)
+        self.viewport().update()
+
+    def _cancel_marquee(self) -> None:
+        m, self._marquee = self._marquee, None
+        if m is not None:
+            for it in self.editor.annotations():
+                it.setSelected(it in m.before)
+            self.viewport().update()
+
+    def _selection_rect(self) -> QRectF:
+        """The frame around everything that's selected, in the scene."""
+        r = QRectF()
+        for it in self.scene().selectedItems():
+            if getattr(it, "is_annotation", False):
+                r |= it.sceneBoundingRect()
+        return r
+
+    def _in_selection(self, sp: QPointF) -> bool:
+        return self._selection_rect().contains(sp)
+
+    def _cancel_group_move(self) -> None:
+        if self._group_from is not None:
+            self._group_from = None
+            for it, old in (self._move_old or {}).items():
+                it.setPos(old)
+            self._move_old = None
 
     def _begin_move(self) -> None:
         sel = [it for it in self.scene().selectedItems() if getattr(it, "is_annotation", False)]
@@ -703,7 +811,11 @@ class CanvasView(QGraphicsView):
             self.editor.delete_selected()
             return
         if key == Qt.Key_Escape:
-            if self.tool == "crop":
+            if self._marquee is not None:
+                self._cancel_marquee()
+            elif self._group_from is not None:
+                self._cancel_group_move()
+            elif self.tool == "crop":
                 self.editor.cancel_crop()
             else:
                 self.scene().clearSelection()
@@ -843,6 +955,19 @@ class CanvasView(QGraphicsView):
                     else:
                         painter.drawLine(h - QPointF(0, L / 2), h + QPointF(0, L / 2))
             return
+
+        if self._marquee is not None and self._marquee.rect is not None:
+            fill = QColor(ACCENT)
+            fill.setAlpha(40)
+            painter.setPen(QPen(ACCENT, 0))
+            painter.setBrush(fill)
+            painter.drawRect(self._marquee.rect)
+
+        elif self.tool == "select" and len(self.scene().selectedItems()) > 1:
+            # one frame around everything selected: inside it, dragging moves it all
+            painter.setPen(QPen(ACCENT, 0, Qt.DashLine))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRect(self._selection_rect())
 
         s = HANDLE_PX / scale
         for it in self.scene().selectedItems():
