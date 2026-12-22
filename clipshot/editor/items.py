@@ -216,7 +216,7 @@ class StrokeItem(QGraphicsPathItem, Annotation):
     canvas, lined up with the screen's pixels, and only redraws it when it or the zoom
     changes. The stroke being drawn ("live") and exports always fill the ink itself.
 
-    The eraser rubs parts out of a pen stroke. The ink stays as it was drawn and the eraser's
+    The eraser rubs parts out of a stroke. The ink stays as it was drawn and the eraser's
     own strokes are kept with it as "cuts", which are taken out of its picture. So a cut moves
     with the stroke, only affects ink that was there at the time, and undoes cleanly.
     """
@@ -441,7 +441,7 @@ class StrokeItem(QGraphicsPathItem, Annotation):
         """Would an eraser of this radius, going from a to b, touch the line as it was drawn?"""
         reach = radius + self.outline_width() + 1 + (
             self.size / 2 if not self.pressures else
-            self.size * min(2.0, 0.25 + 1.5 * max(self.pressures)) / 2)
+            max(map(self._width, range(len(self.pressures)))) / 2)
         box = QRectF(a, b).normalized().adjusted(-reach, -reach, reach, reach)
         if not self.points or not box.intersects(self.boundingRect()):
             return False
@@ -487,7 +487,7 @@ class StrokeItem(QGraphicsPathItem, Annotation):
         self.update()
 
     def _coverage(self, *groups) -> tuple[list[np.ndarray], float]:
-        """How opaque the ink is, 0 to 255 for every pixel of boundingRect(), after each of
+        """How much of the ink there is, 0 to 255 for every pixel of boundingRect(), after each of
         these groups of cuts, taken out one after the other. Also the scale of the pixels
         (below 1 for very large strokes)."""
         r = self.boundingRect()
@@ -505,7 +505,9 @@ class StrokeItem(QGraphicsPathItem, Annotation):
                 _punch(p, size, pts)
             px = np.frombuffer(img.constBits(), np.uint32)
             px = px.reshape(img.height(), img.bytesPerLine() // 4)[:, :img.width()]
-            out.append((px >> 24).astype(np.int16))
+            # a highlighter's ink is see-through to begin with
+            full = HIGHLIGHTER_ALPHA if self.highlighter else 255
+            out.append(np.minimum(255, (px >> 24).astype(np.int32) * 255 // full))
         p.end()
         return out, scale
 

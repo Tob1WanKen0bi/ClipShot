@@ -89,7 +89,7 @@ you can move, restyle or delete.
 | Select | V | Drag a rectangle from an empty spot to select everything it touches, then drag anywhere inside the dashed frame to move it all together. With `Shift`, dragging or clicking adds to the selection; with `Ctrl` it removes. Move, resize (drag the handles), delete with `Del`, nudge with the arrow keys |
 | Ballpoint pen | B | Smoothed freehand ink. With a pen or tablet, pressure sets the line width, like Windows Ink. The pen's eraser end erases. The cursor is a circle the size of the brush. |
 | Highlighter | H | Translucent; always drawn under the ink |
-| Eraser | E | Rubs out the part of a pen stroke you go over; the rest stays one stroke you can move and restyle. Highlighter strokes, shapes and other marks go as a whole. Click the tool again for its size. |
+| Eraser | E | Rubs out the part of a pen or highlighter stroke you go over; the rest stays one stroke you can move and restyle. Shapes and other marks go as a whole. Click the tool again for its size. |
 | Arrow / Line | A / L | `Shift` snaps to 45° |
 | Rectangle / Ellipse | R / O | `Shift` gives a square or circle |
 | Text | T | Click and type; double-click existing text to edit it |
@@ -117,8 +117,9 @@ Other controls:
 - **Pen tablets:** **Settings › Pen tablet** starts on **Wintab**: ClipShot reads the pressure
   (and the eraser end) from the tablet driver directly, with Windows Ink on or off. Settings shows
   whether a Wintab driver was found; without one, pressure comes through Windows Ink.
-- **The canvas grows:** an element that reaches past the edge makes the canvas larger
-  (transparent) so it stays visible. A manual crop is kept until you change the cut element.
+- **The canvas grows and shrinks:** an element that reaches past the edge makes the canvas larger
+  (transparent) so it stays visible. Move it back inside, delete it or erase that part, and the
+  canvas shrinks again, never below the original image. A manual crop is kept until you change the cut element.
 - **Editing:** `Ctrl+Z` / `Ctrl+Y` undo and redo. `Ctrl+C` copies the image with all its
   annotations, and `Ctrl+S` saves it.
 - **Combining images:** drag a capture from the tray (or an image file from Explorer) onto the

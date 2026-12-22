@@ -1,7 +1,7 @@
 """Undo/redo commands. Commands keep references to removed items so they stay alive."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF
+from PySide6.QtCore import QPointF, QRect
 from PySide6.QtGui import QImage, QUndoCommand
 
 
@@ -90,15 +90,20 @@ class StateCommand(QUndoCommand):
 
 
 class CropCommand(QUndoCommand):
+    """Another canvas. home is the part of the new one that stays when it shrinks by itself."""
+
     def __init__(self, editor, old_image: QImage, new_image: QImage, offset: QPointF,
-                 text: str = "Crop") -> None:
+                 home: QRect, text: str = "Crop") -> None:
         super().__init__(text)
         self.editor, self.old_image, self.new_image, self.offset = editor, old_image, new_image, offset
+        self.old_home, self.home = QRect(editor.home), QRect(home)
 
     def redo(self) -> None:
         self.editor.set_base_image(self.new_image)
+        self.editor.home = QRect(self.home)
         self.editor.shift_annotations(-self.offset)
 
     def undo(self) -> None:
         self.editor.set_base_image(self.old_image)
+        self.editor.home = QRect(self.old_home)
         self.editor.shift_annotations(self.offset)

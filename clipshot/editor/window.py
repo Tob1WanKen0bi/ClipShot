@@ -22,7 +22,7 @@ from .. import document, icons, media, platform_mac, shortcuts, theme, wintab
 from ..document import Doc
 from ..library import TRAY_LIMIT, CaptureList, copy_file_to_clipboard, show_in_folder
 from .canvas import CanvasView
-from .commands import AddCommand, CropCommand, MoveCommand, RemoveCommand, StateCommand
+from .commands import AddCommand, CropCommand, EraseCommand, MoveCommand, RemoveCommand, StateCommand
 from .items import OUTLINE_KINDS, PEN_PRESSURE, ImageItem, StepItem, StrokeItem, item_from_state
 from .video import VideoPage
 
@@ -40,7 +40,7 @@ TOOLS = [
     ("select", "Select & move{key}", None),
     ("pen", "Ballpoint pen{key}", ("#E81123", 4, (1, 30), "Thickness")),
     ("highlighter", "Highlighter{key}", ("#FFF100", 18, (6, 48), "Thickness")),
-    ("eraser", "Eraser{key} – rubs out pen strokes, removes other marks whole",
+    ("eraser", "Eraser{key} – rubs out pen and highlighter strokes, removes other marks whole",
      ("#000000", 20, (4, 120), "Size")),
     None,
     ("arrow", "Arrow{key} – Shift snaps to 45°", ("#E81123", 5, (1, 20), "Thickness")),
@@ -69,6 +69,12 @@ def _canvas(img: QImage, rect: QRect) -> QImage:
     p.drawImage(-rect.x(), -rect.y(), img)
     p.end()
     return out
+
+
+def _opaque(img: QImage) -> bool:
+    """No pixel of this ARGB32_Premultiplied picture is transparent."""
+    px = np.frombuffer(img.constBits(), np.uint32).reshape(img.height(), img.bytesPerLine() // 4)
+    return bool((px[:, :img.width()] >> 24 == 255).all())
 
 
 class PressurePreview(QWidget):
@@ -416,6 +422,7 @@ class EditorWindow(QMainWindow):
         blank = QImage(800, 500, QImage.Format_RGB32)
         blank.fill(Qt.white)
         self.set_base_image(blank)
+        self.home = self.base_rect()       # the canvas without what it grew by itself
 
         self.undo = QUndoStack(self)
         self.undo.cleanChanged.connect(lambda _c: self._update_title())
@@ -877,6 +884,8 @@ class EditorWindow(QMainWindow):
         alpha = doc.base.hasAlphaChannel()
         self.set_base_image(doc.base.convertToFormat(
             QImage.Format_ARGB32_Premultiplied if alpha else QImage.Format_RGB32))
+        home = QRect(*doc.home) if doc.home else QRect()
+        self.home = home if not home.isEmpty() and self.base_rect().contains(home) else self.base_rect()
         for st in doc.items:
             item = item_from_state(st, doc.images.get(st.get("image", "")))
             if item is None:
@@ -937,6 +946,7 @@ class EditorWindow(QMainWindow):
                 images[st["image"]] = it.image
             items.append(st)
         return Doc(base=self.scene.base_image, path=self.path, items=items, images=images,
+                   home=list(self.home.getRect()) if self.home != self.base_rect() else None,
                    digest=self._digest)
 
     def file_renamed(self, old: Path, new: Path) -> None:
@@ -1191,37 +1201,51 @@ class EditorWindow(QMainWindow):
         return max(nums, default=0) + 1
 
     def push(self, cmd) -> None:
-        grow = self._grow_rect(cmd)
-        if grow is None:
+        rect = self._canvas_rect(cmd)
+        if rect is None:
             self.undo.push(cmd)
             return
         # an element reaches past the edge: grow the canvas (transparent) so it stays fully
-        # visible, in the same undo step, and keep the view where it was
+        # visible. Or it no longer does: take that part away again. All in the same undo step,
+        # with the view where it was
         anchor = self.view.mapToScene(self.view.viewport().rect().center())
         img = self.scene.base_image
-        offset = QPointF(grow.topLeft())
+        new, offset = _canvas(img, rect), QPointF(rect.topLeft())
+        home = self.home.translated(-rect.topLeft())
+        if new.hasAlphaChannel() and home == new.rect() and _opaque(new):
+            new = new.convertToFormat(QImage.Format_RGB32)      # a plain screenshot again
         self.undo.beginMacro(cmd.text())
         self.undo.push(cmd)
-        self.undo.push(CropCommand(self, img, _canvas(img, grow), offset, "Grow canvas"))
+        self.undo.push(CropCommand(self, img, new, offset, home, "Fit canvas"))
         self.undo.endMacro()
         self.view.centerOn(anchor - offset)
 
-    def _grow_rect(self, cmd) -> QRect | None:
-        """The canvas needed to show what this command adds, moves or changes; None if the
-        current one is big enough. A manual crop is left alone until those elements change."""
+    def _canvas_rect(self, cmd) -> QRect | None:
+        """The canvas that fits after this command, or None if the current one does. It grows
+        to show what the command adds, moves or changes, and gives up what it grew before once
+        nothing is there any more. A manual crop is left alone until those elements change."""
         if self.mode != "image" or self.view.tool == "crop":
             return None
         if isinstance(cmd, MoveCommand):
             moved = zip(cmd.items, cmd.new)
         elif isinstance(cmd, (AddCommand, StateCommand)):
             moved = ((it, it.pos()) for it in cmd.items)
+        elif isinstance(cmd, (RemoveCommand, EraseCommand)):
+            moved = ()
         else:
             return None
         base = self.base_rect()
-        need = QRectF(base)
+        need, changed = QRectF(self.home), set()
         for it, pos in moved:
+            changed.add(it)
             if it.kind != "blur":     # pixelating empty canvas shows nothing
                 need = need.united(it.paint_rect().translated(pos - it.pos()))
+        if self.home != base:
+            # what the others show of themselves now keeps its place
+            gone = set(cmd.items if isinstance(cmd, RemoveCommand) else getattr(cmd, "removed", ()))
+            for it in self.annotations():
+                if it not in changed and it not in gone and it.kind != "blur":
+                    need = need.united(it.paint_rect() & QRectF(base))
         rect = need.toAlignedRect()
         return None if rect == base else rect
 
@@ -1292,7 +1316,8 @@ class EditorWindow(QMainWindow):
         if r is not None:
             rect = r.toAlignedRect()
             if rect.width() >= 2 and rect.height() >= 2 and rect != img.rect():
-                self.push(CropCommand(self, img, _canvas(img, rect), QPointF(rect.topLeft())))
+                self.push(CropCommand(self, img, _canvas(img, rect), QPointF(rect.topLeft()),
+                                      QRect(QPoint(0, 0), rect.size())))
         self._leave_crop()
 
     def cancel_crop(self) -> None:

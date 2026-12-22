@@ -688,8 +688,8 @@ class CanvasView(QGraphicsView):
         self._erase(pos)
 
     def _erase(self, pos: QPointF) -> None:
-        """The eraser moved here (in the view). It rubs out the parts of pen strokes it goes
-        over; other annotations go as a whole."""
+        """The eraser moved here (in the view). It rubs out the parts of pen and highlighter
+        strokes it goes over; other annotations go as a whole."""
         last, here = self._erase_last, self._scene_pos(pos)
         self._erase_last = here
         size = self.editor.tool_style("eraser")[1]
@@ -700,11 +700,12 @@ class CanvasView(QGraphicsView):
         pen.setCapStyle(Qt.RoundCap)
         for it in self.items(pen.createStroke(swept)):
             top = annotation_of(it)
-            if top is not None and top.scene() is not None and top.kind != "pen":
+            if top is not None and top.scene() is not None \
+                    and not isinstance(top, StrokeItem):
                 self.scene().removeItem(top)
                 self._erased.append(top)
         for it in self.editor.annotations():
-            if it.kind != "pen":
+            if not isinstance(it, StrokeItem):
                 continue
             a, b = it.mapFromScene(last), it.mapFromScene(here)
             if it.near(a, b, size / 2):

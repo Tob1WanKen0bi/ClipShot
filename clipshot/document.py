@@ -27,6 +27,7 @@ class Doc:
     path: Path | None = None
     items: list[dict] = field(default_factory=list)   # annotation states, each with "kind"
     images: dict[str, QImage] = field(default_factory=dict)  # pictures of image items
+    home: list[int] | None = None                 # x, y, w, h of the canvas before it grew by itself
     digest: str | None = None                     # hash of the PNG this doc was loaded from
 
 
@@ -90,7 +91,7 @@ def _read_sidecar(digest: str, flat: QImage) -> Doc | None:
             for st in meta["items"]:
                 if st.get("image"):
                     images[st["image"]] = _image(z.read(st["image"]))
-            return Doc(base=base, items=meta["items"], images=images)
+            return Doc(base=base, items=meta["items"], images=images, home=meta.get("home"))
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         return None
 
@@ -124,6 +125,8 @@ def _write_sidecar(digest: str, doc: Doc) -> None:
     meta = {"version": FORMAT_VERSION,
             "size": [doc.base.width(), doc.base.height()],
             "items": doc.items}
+    if doc.home:
+        meta["home"] = doc.home
     with zipfile.ZipFile(tmp, "w") as z:
         z.writestr("doc.json", json.dumps(meta), compress_type=zipfile.ZIP_DEFLATED)
         z.writestr("base.png", png_bytes(doc.base))

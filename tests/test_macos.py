@@ -34,7 +34,7 @@ qapp.setQuitOnLastWindowClosed(False)
 from clipshot import (capture, document, ffmpeg_setup, inputs, library, media,  # noqa: E402
                       platform_mac as mac, recorder, scrolling, settings, theme)
 from clipshot.editor import EditorWindow  # noqa: E402
-from clipshot.editor.commands import AddCommand  # noqa: E402
+from clipshot.editor.commands import AddCommand, MoveCommand  # noqa: E402
 from clipshot.editor.items import StrokeItem  # noqa: E402
 from clipshot.settings import Settings  # noqa: E402
 from clipshot.settings_dialog import SettingsDialog  # noqa: E402
@@ -782,6 +782,17 @@ def test_editor():
         ok(red == [True, False, True], f"the eraser only takes the part of a pen line it goes over ({red})")
         ed.do_undo()
         ok(ed.render_image().pixelColor(300, 100).green() < 60, "and undo brings that part back")
+        marker = StrokeItem(QColor("#FFE100"), 20, highlighter=True)
+        for x in range(100, 501, 20):
+            marker.add_point(QPointF(x, 300))
+        plain, _ = ed.render_image().pixelColor(200, 300), ed.push(AddCommand(ed.scene, [marker]))
+        ed.view._begin_erase(QPointF(at(QPointF(300, 260))))
+        ed.view._erase(QPointF(at(QPointF(300, 340))))
+        ed.view._end_erase()
+        marked = [ed.render_image().pixelColor(x, 300) != plain for x in (200, 300, 400)]
+        ok(marked == [True, False, True], f"and only that part of a highlighter line ({marked})")
+        ed.do_undo()
+        ed.do_undo()
         ed.select_tool("select")
         for kind, x, mods, chosen in ((QEvent.MouseButtonPress, 60, Qt.NoModifier, False),
                                       (QEvent.MouseMove, 150, Qt.NoModifier, True),
@@ -818,6 +829,15 @@ def test_editor():
                  {soft.pixelColor(103, y).red() for y in range(40)} | \
                  {soft.pixelColor(106, y).red() for y in range(40)}
         ok(len(shades - {0, 255}) >= 3, f"its edges are antialiased ({len(shades)} shades)")
+        size, was = ed.base_rect().size(), QPointF(line.pos())
+        for x in (-300, 0):
+            before = QPointF(line.pos())
+            line.setPos(was + QPointF(x, 0))
+            ed.push(MoveCommand([line], [before], [QPointF(line.pos())]))
+            if x:
+                ok(ed.base_rect().width() > size.width(), f"the canvas grows ({ed.base_rect().width()})")
+                was += QPointF(ed.base_rect().width() - size.width(), 0)     # everything moved along
+        ok(ed.base_rect().size() == size, f"and shrinks again ({ed.base_rect().width()})")
         ed.undo.clear()
         ed.select_tool("pen")
         size = ed.current_style()[1]
